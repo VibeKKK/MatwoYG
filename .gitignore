@@ -99,3 +99,6 @@ eval/blind-tmp.json
 # 实测 slug 来自活跃任务，抓到的是 atwo-io8xnw-<日期>.md 这种形态 —— 所以下面这条
 # 只在「没有活跃任务」时兜得住。常态靠 test/atwo_diff_land.test.mjs 自己收拾干净。
 docs/decisions/adhoc-*.md
+docs/reports/*.html
+docs/decisions/evidence/
+.atw/prd-*.md
