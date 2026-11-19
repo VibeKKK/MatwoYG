@@ -102,3 +102,4 @@ docs/decisions/adhoc-*.md
 docs/reports/*.html
 docs/decisions/evidence/
 .atw/prd-*.md
+.arena/
