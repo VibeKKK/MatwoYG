@@ -7,7 +7,7 @@
 // 这条测试不跑模型、不开窗口，只断言「名字 ↔ 通道表」这一层对齐，
 // 因为真正难查的从来不是模型答得好不好，而是它压根没被叫起来。
 import assert from 'node:assert/strict';
-import { AUTO_LANES } from '../lib/lanes.mjs';
+import { AUTO_LANES, laneIds } from '../lib/lanes.mjs';
 import { ALL_AGENTS, DEFAULT_SLOTS, routeTask, routeTasks } from '../lib/swarm.mjs';
 
 let pass = 0;
@@ -17,8 +17,11 @@ function ok(cond, name) {
   fails.push(name);
 }
 
-// 1) 每个可自动派的通道，显式点名都必须原样返回
-for (const lane of AUTO_LANES) {
+// 1) 每个「已知通道」显式点名都必须原样返回。
+//    这里刻意用 laneIds()（全部 8 条）而不是 AUTO_LANES（自动档位那 5 条）：
+//    deepseek/ollama/codex 不参与自动档位，但用户完全可以 --agent deepseek 点名，
+//    2026-11-20 就是因为白名单从 AUTO_LANES 派生，`--agent deepseek` 被静默改派给 workbuddy。
+for (const lane of laneIds()) {
   ok(routeTask('只回两个字：收到', lane) === lane, 'routeTask 显式点名被改写：' + lane);
   ok(routeTask('帮我把这个模块重构成三段', lane) === lane, 'routeTask 长任务也被改写：' + lane);
 }
