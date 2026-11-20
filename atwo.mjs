@@ -647,6 +647,29 @@ async function cmdGo(args) {
     }
   }
 
+  // 通道守护（ATWO_GUARD=1 才开）：客户端挂了没人重启，无人值守就断在这一步。
+  // 判断层 lib/lane-guard.mjs 是 owta 进化出来的（15 条判据），动作层只负责真去重启与落盘退避。
+  if (process.env.ATWO_GUARD === '1' && RESULT.data.canary) {
+    try {
+      const { guardOnce } = await import('./lib/lane-guard-live.mjs');
+      const { formatGuardReport } = await import('./lib/lane-guard.mjs');
+      const ca = RESULT.data.canary;
+      const probes = lanes.map((l) => ({
+        lane: l,
+        open: ca.alive.includes(l) ? true : (ca.dead.includes(l) ? false : null),
+      }));
+      const g = await guardOnce({ cwd: HERE, probes });
+      console.log('  · 通道守护：' + formatGuardReport(g.summary));
+      for (const a of g.actions) {
+        if (a.action !== 'idle') console.log('    - ' + a.lane + ' ' + a.action + '（' + a.reason + '）');
+      }
+      RESULT.data.guard = { summary: g.summary, actions: g.actions };
+    } catch (e) {
+      // 守护自己坏掉不许拦住派活：它也是保险，不是闸门。
+      console.log('  · 通道守护跳过（' + (e instanceof Error ? e.message : String(e)) + '）');
+    }
+  }
+
   const env = {};
   // 2026-11-16 修：超时基线必须无条件下发。以前只在 crazy 档里注入，
   // 于是 strict / S / off 档 ORCH_TIMEOUT_CODEBUDDY=300000 从没到达 orchestra 子进程，
