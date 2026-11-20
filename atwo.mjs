@@ -56,6 +56,11 @@ import { sendAlert } from './lib/alert.mjs';
 import { renderTests, runAffectedTests } from './lib/test-facts.mjs';
 import { pitfallRecord, appendPitfall, readPitfalls, matchPitfalls, renderPitfalls } from './lib/pitfalls.mjs';
 import { scoreRecord, appendScore, readScore, summarizeScores, dailyTrend, delta } from './lib/score.mjs';
+// 抽查（2026-11-21）：随机挑一条通道真发一句话。11-20 一天四次「日志看着像跑过了、其实没派给它」，
+// 靠人盯日志抓不全，所以让程序按概率自己验。
+import { makeSpotVerb } from './lib/spot-cli.mjs';
+import { shouldSpot, pickSpot, runSpot, recordSpot, checkRoute } from './lib/spotcheck.mjs';
+import { routeTask as routeTaskOf } from './lib/swarm.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // 三个环境变量是测试缝（与 ATWO_TASKS_DIR 同一个理由）：测试要造「日志不可写」「假 orchestra」，
@@ -785,6 +790,42 @@ async function cmdGo(args) {
       console.error(msg);
       console.error('这一条没有派活、没有改任何东西。想强行继续：删掉 memory/circuit.json 里的 kinds.go，或调 ATWO_CIRCUIT_THRESHOLD。');
       return EXIT.precondition;
+    }
+  }
+
+  // 抽查（2026-11-21）：派活前先自证两件事 ——
+  //   ① 点名的通道就是真被派到的（routeTask 不许把它改派给别人；
+  //      11-20 就是这样把 --agent deepseek 静默改成 workbuddy 的）；
+  //   ② 按概率真发一句话，确认它不是「日志里有、其实哑巴」。
+  // 两条都只记录 + 告警，不拦派活：抽查是体检，不是闸门；把它变成闸门就等于让体检结果决定能不能上班。
+  {
+    const rate = Number(process.env.ATWO_SPOT ?? 0.2);
+    try {
+      for (const lane of lanes) {
+        const routed = routeTaskOf(src[0] || '', lane);
+        const r = checkRoute(lane, routed);
+        if (!r.ok) {
+          recordSpot(HERE, { lane, ok: false, ms: 0, reason: '路由核对：' + r.reason, at: new Date().toISOString() });
+          sendAlert('通道被改派：' + lane, r.reason, { cwd: HERE, level: 'warn' });
+          console.error('⚠ 路由核对没过：' + lane + ' —— ' + r.reason);
+        }
+      }
+      if (lanes.length && shouldSpot(rate)) {
+        const one = pickSpot(lanes);
+        if (one) {
+          let ask = null;
+          try { ask = await resolveAsk(one); } catch { ask = null; }
+          if (ask) {
+            const rec = await runSpot(one, ask, { maxMs: Number(process.env.ATWO_SPOT_MS || 0) || 180000 });
+            recordSpot(HERE, rec);
+            console.log('（抽查 ' + one + '：' + (rec.ok ? '活 ' + rec.ms + 'ms' : '没过 —— ' + rec.reason) + '）');
+            if (!rec.ok) sendAlert('通道抽查没过：' + one, rec.reason, { cwd: HERE, level: 'warn' });
+          }
+        }
+      }
+    } catch (e) {
+      // 抽查自己坏掉只打一行：体检坏了不该让人没法上班。
+      console.error('（抽查没做成：' + String((e && e.message) || e).slice(0, 120) + '）');
     }
   }
 
@@ -1802,6 +1843,7 @@ const cmdSelfcheck = (args = [], RESULT = { data: {} }) => {
 };
 const cmdTail = makeTailVerb({ cwd: HERE, EXIT });
 const cmdStop = makeStopVerb({ cwd: HERE, EXIT });
+const cmdSpot = makeSpotVerb({ cwd: HERE, EXIT, resolveAsk, laneIds, alert: sendAlert });
 
 function cmdSnapshot() {
   const snap = lanesSnapshot({ cwd: HERE });
@@ -1809,7 +1851,7 @@ function cmdSnapshot() {
   RESULT.data.snapshot = snap;
   return EXIT.ok;
 }
-const table = { doctor: cmdDoctor, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, tail: cmdTail, stop: cmdStop, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, raw: cmdRaw };
+const table = { doctor: cmdDoctor, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {

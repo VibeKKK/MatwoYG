@@ -21,16 +21,18 @@ function ok(cond, name) {
   console.log('  FAIL ' + name);
 }
 
-// 2026-11-19 冻结的 37 个动词。增一个减一个都会红——这是「只修不增」的机械实现。
+// 2026-11-19 冻结的 37 个动词，2026-11-20 加 tourney（选拔，与 fanout 的分治并列）。
+// 2026-11-21 加 spot（按概率抽查通道：点名的是不是真被派到、真回了话）。增一个减一个都会红
+// ——这是「只修不增」的机械实现：加动词必须同时改这张表和这条注释，改动本身留下痕迹。
 const FROZEN = [
   'army', 'attest', 'batch', 'blind', 'board', 'check', 'cost', 'diff', 'doctor', 'done',
   'drain', 'edit', 'fanout', 'gate', 'go', 'health', 'hooks', 'judge', 'mode', 'models',
   'new', 'patch', 'pitfall', 'pool', 'queue', 'raw', 'review', 'score', 'selfcheck',
-  'should', 'snapshot', 'stage', 'state', 'stop', 'tail', 'triage', 'try',
+  'should', 'snapshot', 'spot', 'stage', 'state', 'stop', 'tail', 'tourney', 'triage', 'try',
 ];
 
 const actual = Object.keys(VERBS).sort();
-ok(actual.length === FROZEN.length, '动词数量仍是 37 个（实际 ' + actual.length + '）');
+ok(actual.length === FROZEN.length, '动词数量仍是 ' + FROZEN.length + ' 个（实际 ' + actual.length + '）');
 const added = actual.filter((v) => !FROZEN.includes(v));
 const removed = FROZEN.filter((v) => !actual.includes(v));
 ok(added.length === 0, '没有偷偷新增动词' + (added.length ? '（多出：' + added.join(', ') + '）' : ''));
