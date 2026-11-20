@@ -27,6 +27,7 @@ import { selfLanded, detectTarget } from './lib/land.mjs';
 import { makeFanoutVerb } from './lib/fanout-cli.mjs';
 import { makePatchVerb } from './lib/patch-cli.mjs';
 import { makeDrainVerb } from './lib/inbox-cli.mjs';
+import { makeTourneyVerb } from './lib/tourney-cli.mjs';
 import { makeEditVerb } from './lib/edit-cli.mjs';
 import { makeStageVerb } from './lib/stage-cli.mjs';
 import { makeQueueVerb } from './lib/queue-cli.mjs';
@@ -50,6 +51,8 @@ import { probeReviewers, formatProbes } from './lib/reviewer-probe.mjs';
 import { shouldDelegate, formatShould } from './lib/should.mjs';
 import { runGate, formatGate, formatGateBrief, acceptTargets } from './lib/gate.mjs';
 import { judgeOutcome, formatOutcome, exitForOutcome, judgeStall, pruneLanes } from './lib/outcome.mjs';
+import { checkCircuit, recordCircuit } from './lib/circuit.mjs';
+import { sendAlert } from './lib/alert.mjs';
 import { renderTests, runAffectedTests } from './lib/test-facts.mjs';
 import { pitfallRecord, appendPitfall, readPitfalls, matchPitfalls, renderPitfalls } from './lib/pitfalls.mjs';
 import { scoreRecord, appendScore, readScore, summarizeScores, dailyTrend, delta } from './lib/score.mjs';
@@ -749,6 +752,19 @@ async function cmdGo(args) {
   Object.assign(env, mt.env);
   console.log('');
 
+  // 熔断闸：同一类活连续失败到阈值就停手。无人值守时这是唯一能阻止「一遍遍重试注定失败的事」的机制
+  // （2026-11-20 实测：codebuddy 429 之后，批量派活仍在反复重试同一条通道，安静地把额度耗完）。
+  {
+    const c = checkCircuit('go', { cwd: HERE });
+    if (!c.allowed) {
+      const msg = '熔断中（' + c.reason + '）：连续失败 ' + c.fails + ' 次，冷却到 ' + new Date(c.retryAt).toISOString();
+      sendAlert('atwo go 被熔断拦下', msg, { cwd: HERE, level: 'warn' });
+      console.error(msg);
+      console.error('这一条没有派活、没有改任何东西。想强行继续：删掉 memory/circuit.json 里的 kinds.go，或调 ATWO_CIRCUIT_THRESHOLD。');
+      return EXIT.precondition;
+    }
+  }
+
   const code = await orchestraSupervised(argv, { env, expected: lanes.length, lanes });
   RESULT.data.agents = lanes;
   RESULT.data.argv = argv;
@@ -820,7 +836,20 @@ async function cmdGo(args) {
   } catch (e) {
     RESULT.data.outcome = { verdict: code === 0 ? 'ok' : 'failed', target: null, landed: [], verified: [], hint: '产物判定没跑成：' + String(e && e.message).slice(0, 60) };
   }
-return exitForOutcome(code, RESULT.data.outcome);
+  // 回报熔断器：这次到底算不算「干成了」。产物优先的结论说了算，不看退出码脸色。
+  {
+    const o = RESULT.data.outcome || {};
+    const okRun = o.verdict === 'ok' || o.verdict === 'partial';
+    const rec = recordCircuit('go', okRun, { cwd: HERE, reason: okRun ? '' : ('派活没产出可用结果（' + (o.verdict || 'unknown') + '）') });
+    if (rec.justOpened) {
+      sendAlert('atwo go 触发熔断', '连续失败 ' + rec.fails + ' 次，已停止继续派活', { cwd: HERE, level: 'warn' });
+    }
+    if (!okRun) {
+      sendAlert('atwo go 失败', String(o.hint || o.verdict || '没产出可用结果'), { cwd: HERE, level: 'warn' });
+    }
+  }
+
+  return exitForOutcome(code, RESULT.data.outcome);
   
 }
 
@@ -1689,6 +1718,7 @@ if (JSON_MODE) {
 const cmdFanout = makeFanoutVerb({ EXIT, RESULT, HERE, die, activeTask });
 const cmdPatch = makePatchVerb({ EXIT, RESULT, HERE, die });
 const cmdDrain = makeDrainVerb({ EXIT, RESULT, HERE, die });
+const cmdTourney = makeTourneyVerb({ EXIT, RESULT, HERE, die });
 const cmdEdit = makeEditVerb({ EXIT, RESULT, HERE, die });
 const cmdStage = makeStageVerb({ EXIT, RESULT, HERE });
 const cmdQueue = makeQueueVerb({ EXIT, RESULT, HERE, die });
@@ -1756,7 +1786,7 @@ function cmdSnapshot() {
   RESULT.data.snapshot = snap;
   return EXIT.ok;
 }
-const table = { doctor: cmdDoctor, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, tail: cmdTail, stop: cmdStop, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, raw: cmdRaw };
+const table = { doctor: cmdDoctor, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, tail: cmdTail, stop: cmdStop, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {
@@ -1822,7 +1852,7 @@ if (verb === 'caps' || verb === 'spec' || verb === 'capabilities') {
         const v = VERBS[verb];
         if (verb === 'go') {
           args = args.map((a) => (a === '--dry-run' ? '--plan' : a));
-        } else if (verb === 'fanout' || verb === 'army' || verb === 'patch' || verb === 'drain' || verb === 'edit' || verb === 'stage') {
+        } else if (verb === 'fanout' || verb === 'army' || verb === 'patch' || verb === 'drain' || verb === 'edit' || verb === 'stage' || verb === 'tourney') {
           // fanout-cli 自己认 --dry-run
         } else if (v.cost === 'spawn') {
           code = die('atwo ' + verb + ' 还不支持 --dry-run：它会在你确认前就派活。\n要么去掉这个参数直接跑，要么改用 atwo fanout "<任务>" --dry-run 先验一遍。', EXIT.usage);
