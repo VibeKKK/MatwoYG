@@ -1,6 +1,7 @@
 // 逐条验 atwo 三档 PRD 的 A1-A8。全程 --plan（只算参数不派活），不烧任何额度。
 // 副作用：会临时改写 .atwo/mode.json，结束时恢复 strict；会建/删一个空任务目录。
 import fs from 'node:fs';
+import { AUTO_LANES } from '../lib/lanes.mjs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
@@ -75,11 +76,13 @@ ok('mode/since/by 齐全', j.mode === 'crazy' && !!j.since && !!j.by, JSON.strin
 console.log('A6  crazy 参数：四路 + 三评审 + 返工三轮');
 r = run(['go', PRD, '--plan', '--no-canary']);
 const laneNames = ((r.out.match(/--agent (\S+)/) || [])[1] || '').split(',').filter(Boolean);
-ok('四路都在', ['codebuddy', 'trae', 'workbuddy', 'doubao'].every((n) => laneNames.includes(n)), laneNames.join(','));
+// 2026-11-20：通道表加了 qoder，硬编码「四路」会立刻红。断言改成从 AUTO_LANES 派生 ——
+// 这条用例真正想守的是「打印的路 == 档位该派的路」，不是「永远四条」。
+ok('档位名单都在', AUTO_LANES.every((n) => laneNames.includes(n)), laneNames.join(','));
 ok('多评审 = 3（--by-multi / --reviewers 同义，二者之一即可）', /--(?:by-multi|reviewers) 3/.test(r.out));
 ok('--max-fix 3', /--max-fix 3/.test(r.out));
 ok('禁缓存 env', /ORCH_NO_CACHE/.test(r.out));
-ok('打印路数 = 5? 不对就说明打印与参数不一致', claimedLanes(r.out) === 4, 'claimed=' + claimedLanes(r.out));
+ok('打印路数 = AUTO_LANES 的条数', claimedLanes(r.out) === AUTO_LANES.length, 'claimed=' + claimedLanes(r.out) + ' 应为 ' + AUTO_LANES.length);
 
 console.log('A4  strict + M：单路一评');
 run(['mode', 'strict']);
@@ -98,8 +101,8 @@ ok('打印 1 路', claimedLanes(r.out) === 1, 'claimed=' + claimedLanes(r.out));
 console.log('A4b  --all-lanes 强制四路（M 档也能四路并派）');
 r = run(['go', PRD, '--plan', '--size', 'M', '--all-lanes', '--no-canary']);
 const allLaneNames = ((r.out.match(/--agent (\S+)/) || [])[1] || '').split(',').filter(Boolean);
-ok('四路都在', ['codebuddy', 'trae', 'workbuddy', 'doubao'].every((n) => allLaneNames.includes(n)), allLaneNames.join(','));
-ok('打印 4 路', claimedLanes(r.out) === 4, 'claimed=' + claimedLanes(r.out));
+ok('档位名单都在（--all-lanes）', AUTO_LANES.every((n) => allLaneNames.includes(n)), allLaneNames.join(','));
+ok('打印 AUTO_LANES 条数（--all-lanes）', claimedLanes(r.out) === AUTO_LANES.length, 'claimed=' + claimedLanes(r.out) + ' 应为 ' + AUTO_LANES.length);
 
 console.log('A5  strict + S：单路不评');
 r = run(['go', PRD, '--plan', '--size', 'S']);

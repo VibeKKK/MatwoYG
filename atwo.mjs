@@ -33,7 +33,7 @@ import { makeQueueVerb } from './lib/queue-cli.mjs';
 import { makeCostVerb } from './lib/cost-cli.mjs';
 import { makePoolVerb } from './lib/pool-cli.mjs';
 import { makeReviewVerb } from './lib/review-cli.mjs';
-import { resolveAsk, laneIds } from './lib/lanes.mjs';
+import { resolveAsk, laneIds, AUTO_LANES, resolveLaneId } from './lib/lanes.mjs';
 import { makeArmyVerb } from './lib/army-cli.mjs';
 import { makeTriageVerb } from './lib/triage-cli.mjs';
 import { makeBlindVerb } from './lib/blind-objective.mjs';
@@ -500,7 +500,9 @@ function writeLedger(task, code) {
   }
 }
 
-const ALL_LANES = ['codebuddy', 'trae', 'workbuddy', 'doubao'];
+// 2026-11-20：不再手写白名单。手写的代价是「通道加了却漏在这张表外」——
+// qoder 就是这样在档位外待了一整天（只有 --agent 手点才能用上）。
+const ALL_LANES = AUTO_LANES;
 // 2026-11-17：默认档只派这一路。它是唯一「CLI 直连、无 GUI 触摸、实测 33s 出活」的通道；
 // GUI 三通道要先点界面、再等首字节，空产出与 300s 超时是常态（见 memory/log.jsonl）。
 // 想要多视角就升档（--size L / crazy），别在 S/M 上白烧。
@@ -591,7 +593,8 @@ async function cmdGo(args) {
     lanes = mode.name === 'crazy' || size === 'L' || wantAll ? ALL_LANES : FAST_LANES;
   }
   if (agentRaw) {
-    const picked = String(agentRaw).split(',').map((x) => x.trim()).filter(Boolean);
+    // 别名先归一（qwen / 千问 → qoder）：用户不会记得我们的内部 id。
+    const picked = String(agentRaw).split(',').map((x) => x.trim()).filter(Boolean).map((x) => resolveLaneId(x) || x);
     const bad = picked.filter((x) => !KNOWN_LANES.includes(x));
     if (bad.length) return die('--agent 只支持 ' + KNOWN_LANES.join(' / ') + '（收到 ' + bad.join(',') + '）');
     if (!picked.length) return die('--agent 后面要写通道名：' + KNOWN_LANES.join(' / '));
