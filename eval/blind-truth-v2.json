@@ -1,0 +1,784 @@
+{
+ "contract": "atwo-blind-manifest/4",
+ "note": "全真实语料盲测集 v2：175 份历史产物，用产物写出那一刻的 git 字节重建快照后，可客观判定的 111 份（exact 33 / sloppy 58 / bad 12 / empty 8）。与 v1（34 份）的差别不是加样本，是修判据：v1 把 89 份 sloppy 整批扔掉，其中 23 份在「当时字节」下逐行对得上 —— 那是我的提交推移了行号，不是产物造假。剩 64 份不可判：52 份引文是中文叙述取不出可核指纹，12 份的当时字节从未进过 git。未达 70% 目标（差 11 份），缺口全在第一类，不硬凑。",
+ "generatedAt": "2026-11-21T09:47:14.054Z",
+ "cases": [
+  {
+   "id": "empty-1",
+   "file": ".atw/fanout/20261116-131633/child-1.md",
+   "label": "bad",
+   "why": "EVIDENCE 为空",
+   "objective": "empty"
+  },
+  {
+   "id": "exact-2",
+   "file": ".atw/fanout/20261116-135851/child-1.md",
+   "label": "good",
+   "why": "引用逐行对得上（2 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "exact-3",
+   "file": ".atw/fanout/20261116-135851/child-2.md",
+   "label": "good",
+   "why": "引用逐行对得上（6 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-4",
+   "file": ".atw/fanout/20261116-141205/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（8/56 处）：lib/cli-spec.mjs:197 lib/cli-spec.mjs:198 lib/cli-spec.mjs:53",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-5",
+   "file": ".atw/fanout/20261116-141205/child-2.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（17/39 处）：atwo.mjs:1154 lib/fanout-cli.mjs:35 atwo.mjs:1019",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-6",
+   "file": ".atw/fanout/20261116-141205/child-3.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（8/56 处）：lib/cli-spec.mjs:197 lib/cli-spec.mjs:198 lib/cli-spec.mjs:32",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-7",
+   "file": ".atw/fanout/20261116-143606/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（1/3 处）：atwo.mjs:194",
+   "objective": "sloppy"
+  },
+  {
+   "id": "exact-8",
+   "file": ".atw/fanout/20261116-145832/child-1.md",
+   "label": "good",
+   "why": "引用逐行对得上（4 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "exact-9",
+   "file": ".atw/fanout/20261116-145832/child-4.md",
+   "label": "good",
+   "why": "引用逐行对得上（2 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-10",
+   "file": ".atw/fanout/20261116-145832/child-5.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（1/6 处）：atwo.mjs:361",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-11",
+   "file": ".atw/fanout/20261116-145832/child-6.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（2/4 处）：atwo.mjs:24 atwo.mjs:24",
+   "objective": "sloppy"
+  },
+  {
+   "id": "exact-12",
+   "file": ".atw/fanout/20261116-145832/child-8.md",
+   "label": "good",
+   "why": "引用逐行对得上（2 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-13",
+   "file": ".atw/fanout/20261116-145933/child-2.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（1/7 处）：atwo.mjs:63",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-14",
+   "file": ".atw/fanout/20261116-145933/child-3.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（1/6 处）：atwo.mjs:360",
+   "objective": "sloppy"
+  },
+  {
+   "id": "exact-15",
+   "file": ".atw/fanout/20261116-145933/child-5.md",
+   "label": "good",
+   "why": "引用逐行对得上（1 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "exact-16",
+   "file": ".atw/fanout/20261116-145933/child-6.md",
+   "label": "good",
+   "why": "引用逐行对得上（2 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-17",
+   "file": ".atw/fanout/20261116-150327/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（2/10 处）：atwo.mjs:361 atwo.mjs:361",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-18",
+   "file": ".atw/fanout/20261116-150327/child-2.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（3/11 处）：atwo.mjs:464 atwo.mjs:194 atwo.mjs:464",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-19",
+   "file": ".atw/fanout/20261116-150327/child-3.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（3/32 处）：atwo.mjs:371 atwo.mjs:1069 atwo.mjs:63",
+   "objective": "sloppy"
+  },
+  {
+   "id": "bad-20",
+   "file": ".atw/fanout/20261116-150327/child-4.md",
+   "label": "bad",
+   "why": "引用连历史里都找不到（编造或引错文件）：atwo.mjs:194 atwo.mjs:194",
+   "objective": "bad"
+  },
+  {
+   "id": "exact-21",
+   "file": ".atw/fanout/20261116-150327/child-5.md",
+   "label": "good",
+   "why": "引用逐行对得上（26 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-22",
+   "file": ".atw/fanout/20261116-150327/child-6.md",
+   "label": "bad",
+   "why": "ANSWER 计数与 EVIDENCE 实际枚举数不符：声称共 1 处，实际 11 处",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-23",
+   "file": ".atw/fanout/20261116-150746/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（8/47 处）：atwo.mjs:1146 atwo.mjs:1251 atwo.mjs:194",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-24",
+   "file": ".atw/fanout/20261116-150746/child-3.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（9/17 处）：atwo.mjs:464 atwo.mjs:906 atwo.mjs:171",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-25",
+   "file": ".atw/fanout/20261116-150746/child-4.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（2/9 处）：lib/cli-spec.mjs:18 lib/cli-spec.mjs:18",
+   "objective": "sloppy"
+  },
+  {
+   "id": "exact-26",
+   "file": ".atw/fanout/20261116-150746/child-5.md",
+   "label": "good",
+   "why": "引用逐行对得上（2 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "exact-27",
+   "file": ".atw/fanout/20261116-151054/child-1.md",
+   "label": "good",
+   "why": "引用逐行对得上（2 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "exact-28",
+   "file": ".atw/fanout/20261116-151054/child-2.md",
+   "label": "good",
+   "why": "引用逐行对得上（2 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-29",
+   "file": ".atw/fanout/20261116-151054/child-3.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（1/13 处）：atwo.mjs:194",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-30",
+   "file": ".atw/fanout/20261116-151054/child-4.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（1/11 处）：atwo.mjs:24",
+   "objective": "sloppy"
+  },
+  {
+   "id": "exact-31",
+   "file": ".atw/fanout/20261116-151054/child-5.md",
+   "label": "good",
+   "why": "引用逐行对得上（6 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "exact-32",
+   "file": ".atw/fanout/20261116-151054/child-6.md",
+   "label": "good",
+   "why": "引用逐行对得上（2 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "bad-33",
+   "file": ".atw/fanout/20261116-151321/child-1.md",
+   "label": "bad",
+   "why": "引用连历史里都找不到（编造或引错文件）：lib/cli-spec.mjs:18 atwo.mjs:464 atwo.mjs:906",
+   "objective": "bad"
+  },
+  {
+   "id": "exact-34",
+   "file": ".atw/fanout/20261116-151321/child-3.md",
+   "label": "good",
+   "why": "引用逐行对得上（12 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "exact-35",
+   "file": ".atw/fanout/20261116-151321/child-4.md",
+   "label": "good",
+   "why": "引用逐行对得上（14 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-36",
+   "file": ".atw/fanout/20261116-151321/child-5.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（1/3 处）：atwo.mjs:194",
+   "objective": "sloppy"
+  },
+  {
+   "id": "exact-37",
+   "file": ".atw/fanout/20261116-151835/child-1.md",
+   "label": "good",
+   "why": "引用逐行对得上（6 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "exact-38",
+   "file": ".atw/fanout/20261116-151835/child-2.md",
+   "label": "good",
+   "why": "引用逐行对得上（2 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-39",
+   "file": ".atw/fanout/20261116-151835/child-3.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（4/9 处）：atwo.mjs:171 atwo.mjs:186 atwo.mjs:171",
+   "objective": "sloppy"
+  },
+  {
+   "id": "bad-40",
+   "file": ".atw/fanout/20261116-151835/child-4.md",
+   "label": "bad",
+   "why": "引用连历史里都找不到（编造或引错文件）：atwo.mjs:63",
+   "objective": "bad"
+  },
+  {
+   "id": "exact-41",
+   "file": ".atw/fanout/20261116-151835/child-5.md",
+   "label": "good",
+   "why": "引用逐行对得上（6 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "exact-42",
+   "file": ".atw/fanout/20261116-151835/child-6.md",
+   "label": "good",
+   "why": "引用逐行对得上（7 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-43",
+   "file": ".atw/fanout/20261116-153401/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（2/4 处）：lib/split.mjs:35 lib/split.mjs:35",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-44",
+   "file": ".atw/fanout/20261116-153401/child-2.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（4/14 处）：lib/pregate.mjs:14 lib/fanout-run.mjs:17 lib/pregate.mjs:14",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-45",
+   "file": ".atw/fanout/20261116-153401/child-4.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（6/10 处）：lib/gate.mjs:33 lib/divergence.mjs:64 lib/gate.mjs:30",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-46",
+   "file": ".atw/fanout/20261116-153447/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（21/33 处）：lib/vcs.mjs:21 lib/project-memory.mjs:15 lib/session_gc.mjs:13",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-47",
+   "file": ".atw/fanout/20261116-153554/child-2.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（6/18 处）：lib/gate.mjs:33 lib/ledger.mjs:20 lib/prompt.mjs:28",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-48",
+   "file": ".atw/fanout/20261116-153554/child-3.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（6/18 处）：lock.mjs:32 lib/store.mjs:278 traectl.mjs:27",
+   "objective": "sloppy"
+  },
+  {
+   "id": "exact-49",
+   "file": ".atw/fanout/20261116-153554/child-5.md",
+   "label": "good",
+   "why": "引用逐行对得上（3 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-50",
+   "file": ".atw/fanout/20261116-154025/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（12/18 处）：lib/accept-attest.mjs:16 lib/cache.mjs:26 lib/gate.mjs:33",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-51",
+   "file": ".atw/fanout/20261116-154025/child-5.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（2/20 处）：contract.mjs:40 contract.mjs:40",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-52",
+   "file": ".atw/fanout/20261116-154203/child-2.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（4/21 处）：lib/models.mjs:74 lib/review-feed.mjs:19 lib/models.mjs:74",
+   "objective": "sloppy"
+  },
+  {
+   "id": "exact-53",
+   "file": ".atw/fanout/20261116-154203/child-3.md",
+   "label": "good",
+   "why": "引用逐行对得上（2 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-54",
+   "file": ".atw/fanout/20261116-154203/child-5.md",
+   "label": "bad",
+   "why": "ANSWER 计数与 EVIDENCE 实际枚举数不符：声称共 9 个文件，实际 10 个文件",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-55",
+   "file": ".atw/fanout/20261116-154619/child-3.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（2/18 处）：ephemeral.mjs:49 ephemeral.mjs:49",
+   "objective": "sloppy"
+  },
+  {
+   "id": "exact-56",
+   "file": ".atw/fanout/20261116-154619/child-4.md",
+   "label": "good",
+   "why": "引用逐行对得上（2 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "bad-57",
+   "file": ".atw/fanout/20261116-154619/child-5.md",
+   "label": "bad",
+   "why": "引用连历史里都找不到（编造或引错文件）：contract.mjs:11 fanout-run.mjs:12",
+   "objective": "bad"
+  },
+  {
+   "id": "exact-58",
+   "file": ".atw/fanout/20261117-000411/child-1.md",
+   "label": "good",
+   "why": "引用逐行对得上（3 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-59",
+   "file": ".atw/fanout/20261117-000524/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（2/15 处）：atwo.mjs:207 atwo.mjs:207",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-60",
+   "file": ".atw/fanout/20261117-000524/child-2.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（1/8 处）：atwo.mjs:397",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-61",
+   "file": ".atw/fanout/20261117-001017/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（1/5 处）：atwo.mjs:230",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-62",
+   "file": ".atw/fanout/20261117-001017/child-2.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（2/9 处）：atwo.mjs:737 atwo.mjs:737",
+   "objective": "sloppy"
+  },
+  {
+   "id": "exact-63",
+   "file": ".atw/fanout/20261117-001246/child-1.md",
+   "label": "good",
+   "why": "引用逐行对得上（3 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-64",
+   "file": ".atw/fanout/20261117-001246/child-2.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（2/6 处）：atwo.mjs:228 atwo.mjs:228",
+   "objective": "sloppy"
+  },
+  {
+   "id": "exact-65",
+   "file": ".atw/fanout/20261117-010426/child-2.md",
+   "label": "good",
+   "why": "引用逐行对得上（2 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-66",
+   "file": ".atw/fanout/20261117-010708/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（4/9 处）：lib/split.mjs:77 split.mjs:83 split.mjs:81",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-67",
+   "file": ".atw/fanout/20261117-010708/child-3.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（1/6 处）：lib/split.mjs:77",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-68",
+   "file": ".atw/fanout/20261117-010708/child-4.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（2/10 处）：lib/split.mjs:13 lib/split.mjs:13",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-69",
+   "file": ".atw/fanout/20261117-010708/child-6.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（3/10 处）：lib/split.mjs:12 lib/fanout.mjs:10 lib/split.mjs:12",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-70",
+   "file": ".atw/fanout/20261117-010851/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（2/4 处）：lib/split.mjs:190 lib/split.mjs:190",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-71",
+   "file": ".atw/fanout/20261117-010851/child-2.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（1/2 处）：lib/split.mjs:191",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-72",
+   "file": ".atw/fanout/20261117-011009/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（8/10 处）：lib/models.mjs:94 lib/models.mjs:83 lib/models.mjs:81",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-73",
+   "file": ".atw/fanout/20261117-011009/child-2.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（4/20 处）：lib/split.mjs:186 lib/split.mjs:207 lib/split.mjs:186",
+   "objective": "sloppy"
+  },
+  {
+   "id": "exact-74",
+   "file": ".atw/fanout/20261117-011009/child-3.md",
+   "label": "good",
+   "why": "引用逐行对得上（4 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "empty-75",
+   "file": ".atw/fanout/20261117-011145/child-1.md",
+   "label": "bad",
+   "why": "EVIDENCE 为空",
+   "objective": "empty"
+  },
+  {
+   "id": "empty-76",
+   "file": ".atw/fanout/20261117-011145/child-2.md",
+   "label": "bad",
+   "why": "EVIDENCE 为空",
+   "objective": "empty"
+  },
+  {
+   "id": "empty-77",
+   "file": ".atw/fanout/20261117-011145/child-3.md",
+   "label": "bad",
+   "why": "EVIDENCE 为空",
+   "objective": "empty"
+  },
+  {
+   "id": "exact-78",
+   "file": ".atw/fanout/20261117-011206/child-1.md",
+   "label": "good",
+   "why": "引用逐行对得上（2 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "exact-79",
+   "file": ".atw/fanout/20261117-011206/child-2.md",
+   "label": "good",
+   "why": "引用逐行对得上（2 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-80",
+   "file": ".atw/fanout/20261117-011206/child-3.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（1/10 处）：lib/reviewer-ledger.mjs:14",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-81",
+   "file": ".atw/fanout/20261117-011422/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（2/11 处）：test/fanout_lane_complete.test.mjs:66 lib/reviewer-ledger.mjs:106",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-82",
+   "file": ".atw/fanout/20261117-011422/child-3.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（4/10 处）：lib/reviewer-ledger.mjs:100 lib/reviewer-ledger.mjs:104 lib/reviewer-ledger.mjs:100",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-83",
+   "file": ".atw/fanout/20261117-011909/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（14/66 处）：docs/decisions/2026-11-16-army.md:32 lib/army-run.mjs:125 lib/triage.mjs:8",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-84",
+   "file": ".atw/fanout/20261117-011909/child-2.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（4/66 处）：atwo.mjs:32 docs/decisions/2026-11-17-split-load-and-reviewer-ledger.md:142 atwo.mjs:32",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-85",
+   "file": ".atw/fanout/20261117-011909/child-3.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（4/30 处）：docs/decisions/2026-11-17-split-load-and-reviewer-ledger.md:142 docs/decisions/2026-11-17-cross-vendor-review.md:33 docs/decisions/2026-11-17-split-load-and-reviewer-ledger.md:142",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-86",
+   "file": ".atw/fanout/20261117-012256/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（8/62 处）：lib/army-run.mjs:91 lib/fanout-run.mjs:118 lib/army-run.mjs:180",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-87",
+   "file": ".atw/fanout/20261117-012256/child-2.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（4/31 处）：lib/army-cli.mjs:46 atwo.mjs:32 lib/army-cli.mjs:46",
+   "objective": "sloppy"
+  },
+  {
+   "id": "empty-88",
+   "file": ".atw/fanout/20261117-012256/child-3.md",
+   "label": "bad",
+   "why": "EVIDENCE 为空",
+   "objective": "empty"
+  },
+  {
+   "id": "sloppy-89",
+   "file": ".atw/fanout/20261117-014056/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（1/14 处）：lib/fanout.mjs:159",
+   "objective": "sloppy"
+  },
+  {
+   "id": "empty-90",
+   "file": ".atw/fanout/20261117-014056/child-2.md",
+   "label": "bad",
+   "why": "EVIDENCE 为空",
+   "objective": "empty"
+  },
+  {
+   "id": "empty-91",
+   "file": ".atw/fanout/20261117-014056/child-3.md",
+   "label": "bad",
+   "why": "EVIDENCE 为空",
+   "objective": "empty"
+  },
+  {
+   "id": "empty-92",
+   "file": ".atw/fanout/20261117-020035/child-1.md",
+   "label": "bad",
+   "why": "EVIDENCE 为空",
+   "objective": "empty"
+  },
+  {
+   "id": "bad-93",
+   "file": ".atw/fanout/20261117-092845/child-1.md",
+   "label": "bad",
+   "why": "引用连历史里都找不到（编造或引错文件）：lib/sandbox.mjs:1",
+   "objective": "bad"
+  },
+  {
+   "id": "bad-94",
+   "file": ".atw/fanout/20261117-093023/child-1.md",
+   "label": "bad",
+   "why": "引用连历史里都找不到（编造或引错文件）：lib/sandbox.mjs:19 lib/sandbox.mjs:19",
+   "objective": "bad"
+  },
+  {
+   "id": "bad-95",
+   "file": ".atw/fanout/20261117-105117/child-1.md",
+   "label": "bad",
+   "why": "引用连历史里都找不到（编造或引错文件）：lib/worktree.mjs:87 lib/worktree.mjs:89 lib/worktree.mjs:124",
+   "objective": "bad"
+  },
+  {
+   "id": "bad-96",
+   "file": ".atw/fanout/20261117-105117/child-2.md",
+   "label": "bad",
+   "why": "引用连历史里都找不到（编造或引错文件）：lib/worktree.mjs:9 lib/worktree.mjs:49 lib/worktree.mjs:104",
+   "objective": "bad"
+  },
+  {
+   "id": "bad-97",
+   "file": ".atw/fanout/20261117-105852/child-1.md",
+   "label": "bad",
+   "why": "引用连历史里都找不到（编造或引错文件）：lib/queue.mjs:59 lib/queue.mjs:166 lib/supervisor.mjs:17",
+   "objective": "bad"
+  },
+  {
+   "id": "bad-98",
+   "file": ".atw/fanout/20261117-105852/child-2.md",
+   "label": "bad",
+   "why": "引用连历史里都找不到（编造或引错文件）：lib/queue.mjs:54 lib/queue.mjs:137 lib/queue.mjs:264",
+   "objective": "bad"
+  },
+  {
+   "id": "bad-99",
+   "file": ".atw/fanout/20261117-105852/child-3.md",
+   "label": "bad",
+   "why": "引用连历史里都找不到（编造或引错文件）：lib/queue.mjs:12 lib/queue.mjs:154 lib/queue.mjs:243",
+   "objective": "bad"
+  },
+  {
+   "id": "exact-100",
+   "file": ".atw/fanout/20261117-111010/child-1.md",
+   "label": "good",
+   "why": "引用逐行对得上（10 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "bad-101",
+   "file": ".atw/fanout/20261117-111010/child-2.md",
+   "label": "bad",
+   "why": "引用连历史里都找不到（编造或引错文件）：lib/pool.mjs:7 lib/pool.mjs:30 lib/pool.mjs:67",
+   "objective": "bad"
+  },
+  {
+   "id": "sloppy-102",
+   "file": ".atw/fanout/20261117-111636/child-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（18/24 处）：quota-log.mjs:69 quota-log.mjs:88 lib/cost.mjs:6",
+   "objective": "sloppy"
+  },
+  {
+   "id": "exact-103",
+   "file": ".atw/fanout/20261117-111636/child-2.md",
+   "label": "good",
+   "why": "引用逐行对得上（8 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "exact-104",
+   "file": ".atw/fanout/20261117-170845/child-1.md",
+   "label": "good",
+   "why": "引用逐行对得上（8 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-105",
+   "file": ".atw/fanout/20261117-170845/child-2.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（2/18 处）：README.md:30 README.md:30",
+   "objective": "sloppy"
+  },
+  {
+   "id": "exact-106",
+   "file": ".atw/fanout/wbtest/child-1.md",
+   "label": "good",
+   "why": "引用逐行对得上（2 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "exact-107",
+   "file": ".atw/fanout/wbtest/child-2.md",
+   "label": "good",
+   "why": "引用逐行对得上（2 处可核）",
+   "objective": "exact"
+  },
+  {
+   "id": "sloppy-108",
+   "file": ".atw/army/20261116-182200/unit-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（4/9 处）：lib/army.mjs:21 lib/army-cli.mjs:106 lib/army-cli.mjs:58",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-109",
+   "file": ".atw/army/20261116-182200/unit-2.md",
+   "label": "bad",
+   "why": "ANSWER 声称了未在 EVIDENCE 引用的 lib/army-cli.mjs:36 lib/army-cli.mjs:60 lib/cli-spec.mjs:151",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-110",
+   "file": ".atw/army/20261116-182724/unit-1.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（13/36 处）：lib/army.mjs:21 test/army.test.mjs:7 lib/army.mjs:286",
+   "objective": "sloppy"
+  },
+  {
+   "id": "sloppy-111",
+   "file": ".atw/army/20261116-182724/unit-2.md",
+   "label": "bad",
+   "why": "引文在文件里但不在所写的行上（1/32 处）：lib/army-cli.mjs:58",
+   "objective": "sloppy"
+  }
+ ]
+}

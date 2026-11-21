@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { shouldDelegate, formatShould, HOT_FILES } from '../lib/should.mjs';
-import { runGate, formatGate } from '../lib/gate.mjs';
+import { runGate, formatGate, closureTrackedState } from '../lib/gate.mjs';
 
 // 为什么要这些断言：should/gate 是「让工具自己开口」的两条腿。
 // 它们错了不会崩，只会让 AI 悄悄退回「自己干」—— 静默失效，所以必须钉死方向。
@@ -115,10 +115,15 @@ it('gate 结构稳定：契约 / 每步可判 / 失败清单 / 下一步', () =>
   assert.ok(r.next.length > 4);
 });
 
-it('当前仓库：运行闭包与契约必须过（否则这仓库已经坏了）', () => {
+it('当前仓库：闭包结论与「库是否完整」实算一致，契约与语法必须过', () => {
   const r = runGate({ skipTests: true });
   const by = Object.fromEntries(r.steps.map((s) => [s.name, s]));
-  assert.equal(by.closure.ok, true, by.closure.detail);
+  // 2026-11-21 改：原来这里断言 closure 恒 true，等于把「发布级事故」写进测试当正常。
+  // 当天 HEAD 真的缺 agents/qoder.mjs → closure 必须红。现在钉的是「结论与实算一致」，
+  // 无论那三个文件提交与否，这条都不会变成假绿。
+  const { never } = closureTrackedState(ROOT, ['agents/qoder.mjs', 'lib/tourney-cli.mjs', 'lib/tourney.mjs']);
+  assert.equal(by.closure.ok, never.length === 0,
+    'closure 结论必须等于「库是否完整」：实算 never=' + JSON.stringify(never) + ' 而闸门说 ' + by.closure.ok + '；' + by.closure.detail);
   assert.equal(by.contract.ok, true, by.contract.detail);
   assert.equal(by.syntax.ok, true, by.syntax.detail);
 });

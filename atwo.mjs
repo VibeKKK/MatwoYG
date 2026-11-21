@@ -46,6 +46,7 @@ import { collectSelfcheck, renderSelfcheck } from './lib/selfcheck.mjs';
 import { graphAge, renderGraphAge } from './lib/graph-age.mjs';
 import { installHooks, hookStatus, removeHooks, formatHookStatus, formatInstall } from './lib/hooks.mjs';
 import { VERBS, GLOBAL_FLAGS, EXIT_CODES, LIMITS, isHelp, checkFlags, positional, specOf, formatSpec, capsJson, valueFlagsOf } from './lib/cli-spec.mjs';
+import * as LANDED from './lib/landed.mjs';
 import { detectEnvironment, quickSelfCheck } from './lib/bootstrap.mjs';
 import { probeReviewers, formatProbes } from './lib/reviewer-probe.mjs';
 import { shouldDelegate, formatShould } from './lib/should.mjs';
@@ -1209,6 +1210,21 @@ function cmdPitfall(args = []) {
  * atwo health —— 选路的依据是什么，让人自己能看到。
  * 只读账本，不探活、不发请求、不问模型。
  */
+function cmdLanded(args = [], out = RESULT) {
+  let dir;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--dir') { dir = args[i + 1] || dir; i++; }
+  }
+  const r = LANDED.landability(HERE, dir);
+  out.data.landed = r;
+  if (JSON_MODE) {
+    out.data.landed = r;
+    return r.ok ? EXIT.ok : EXIT.precondition;
+  }
+  process.stdout.write(LANDED.formatLanded(r) + String.fromCharCode(10));
+  return r.ok ? EXIT.ok : EXIT.precondition;
+}
+
 function cmdHealth(args = []) {
   const rows = readHealthFromLog(HERE, { file: process.env.ATWO_LOG || undefined });
   if (rows.length) {
@@ -1851,7 +1867,7 @@ function cmdSnapshot() {
   RESULT.data.snapshot = snap;
   return EXIT.ok;
 }
-const table = { doctor: cmdDoctor, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, raw: cmdRaw };
+const table = { doctor: cmdDoctor, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {

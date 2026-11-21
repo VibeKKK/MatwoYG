@@ -80,6 +80,10 @@ function runCli(args, opts = {}) {
 export function isChannelError(text) {
   const head = String(text || '').trim().slice(0, 120);
   if (!head) return false;
+  // 2026-11-21 补：额度用尽时它回的是「429 额度已用尽，请…购买加量包…https://www.codebuddy.cn/profile/usage」，
+  // 原正则一条都不匹配（开头是 429 数字），于是被当成「父审回了 142 字但没有可解析的票」——
+  // 一次配额事故被记成「模型不投票」，43 份盲测结果全废在这上面。凡是「不是模型在答题」的回话都得在这里拦住。
+  if (/^429\b/.test(head) || /额度已用尽|购买加量包|profile\/usage|quota|insufficient[_ ]quota/i.test(head)) return true;
   return /^(?:max turns \(\d+\) exceeded\b|api error\b|error:|failed to\b|no response\b|request failed\b|rate limit\b)/i.test(head);
 }
 

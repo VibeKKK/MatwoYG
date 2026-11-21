@@ -1,0 +1,20 @@
+name: owta
+
+on:
+  push:
+    paths: ['owta/**', '.github/workflows/owta-ci.yml']
+  pull_request:
+    paths: ['owta/**', '.github/workflows/owta-ci.yml']
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # owta 自己没有依赖，只要 node 就能跑。
+      # 这一步刻意不跑 atwo 的测试：owta 要能被单独拿走，不能反过来依赖 atwo。
+      - name: owta 自测
+        run: node owta/test/all.mjs
