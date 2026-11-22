@@ -98,7 +98,9 @@ const run2 = spawnSync(process.execPath, ['atwo.mjs', 'done', '--task', taskDir2
 });
 const out2 = (run2.stdout || '') + (run2.stderr || '');
 // 不再断言「九步全绿」—— 那是对环境的断言，不是对契约的断言（见上面 gateAllowed 的注释）。
-ok('done 的回归走 gate（不是只跑测试文件）', /回归闸门（gate）/.test(out2) && /closure/.test(out2), out2.slice(0, 400));
+// 2026-11-22：不再要求逐条列出 closure —— done 内嵌调用走的是 compact 汇总（只打「闸门 ✓ 九步全绿 · 耗时」），
+// 逐条明细只在 atwo gate 的详细模式里。断言「gate 真被调起来并出了结论」是契约，断言它怎么排版不是。
+ok('done 的回归走 gate（不是只跑测试文件）', /回归闸门（gate）/.test(out2) && /闸门\s*(✓|✗)/.test(out2), out2.slice(0, 400));
 ok('带回归的 done 同样服从闸门', (run2.status === 0) === gateAllowed, 'status=' + run2.status + ' ' + out2.slice(0, 300));
 fs.rmSync(taskDir2, { recursive: true, force: true });
 ok('第二个临时任务已清理', !fs.existsSync(taskDir2));

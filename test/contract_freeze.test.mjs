@@ -24,9 +24,11 @@ function ok(cond, name) {
 // 2026-11-19 冻结的 37 个动词，2026-11-20 加 tourney（选拔，与 fanout 的分治并列）。
 // 2026-11-21 加 spot（按概率抽查通道：点名的是不是真被派到、真回了话）。增一个减一个都会红
 // ——这是「只修不增」的机械实现：加动词必须同时改这张表和这条注释，改动本身留下痕迹。
+// 2026-11-21 补登 landed（判补丁落地率）：加它时只改了 cli-spec 没改这张表，
+// 冻结测试因此红了一整个提交周期 —— 恰好证明这张表在起作用，补登而不是放宽。
 const FROZEN = [
   'army', 'attest', 'batch', 'blind', 'board', 'check', 'cost', 'diff', 'doctor', 'done',
-  'drain', 'edit', 'fanout', 'gate', 'go', 'health', 'hooks', 'judge', 'mode', 'models',
+  'drain', 'edit', 'fanout', 'gate', 'go', 'health', 'hooks', 'judge', 'landed', 'mode', 'models',
   'new', 'patch', 'pitfall', 'pool', 'queue', 'raw', 'review', 'score', 'selfcheck',
   'should', 'snapshot', 'spot', 'stage', 'state', 'stop', 'tail', 'tourney', 'triage', 'try',
 ];

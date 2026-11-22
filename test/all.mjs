@@ -82,7 +82,9 @@ function runOnce(f) {
     timeout: TIMEOUT_MS,
     // 子测试里有的会 spawn 自己的子进程（GUI/agent），继承环境但不要 stdin
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, TEST_ALL_DEPTH: String(DEPTH + 1) },
+    // ATWO_COST=0：测试里的注入 ask 是假通道，跑一次全量就会往真账本写几百条假调用。
+    // 记账是给主路径用的，测试不该动钱账（2026-11-21 实测污染 204 条）。
+    env: { ...process.env, TEST_ALL_DEPTH: String(DEPTH + 1), ATWO_COST: '0' },
   });
   const ms = Date.now() - t0;
   const timedOut = Boolean(r.error && r.error.code === 'ETIMEDOUT');

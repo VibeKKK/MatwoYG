@@ -74,7 +74,17 @@ export async function askOllama(prompt, opts = {}) {
   const elapsedMs = Date.now() - t0;
   if (!r.ok) return { ok: false, error: r.error, timedOut: !!r.timedOut, addedText: '', elapsedMs, model };
   const text = String((r.data && r.data.response) || '');
-  return { ok: !!text.trim(), addedText: text, text, elapsedMs, model, evalCount: r.data.eval_count, raw: r.data };
+  const d0 = r.data || {};
+  const n0 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  // 2026-11-21：成本账要真 token。/api/generate 回的是 prompt_eval_count + eval_count 两个，
+  // 原来只取了 eval_count —— 输入侧一直是空的，账上 in=0 不是「没花」而是「没采」。
+  // cached 单独留字段，不并进 in：它算不算钱取决于服务商，合并会把账算重。
+  return {
+    ok: !!text.trim(), addedText: text, text, elapsedMs, model,
+    evalCount: d0.eval_count,
+    usage: { in: n0(d0.prompt_eval_count), out: n0(d0.eval_count), cached: n0(d0.prompt_eval_cached_count) },
+    raw: d0,
+  };
 }
 
 /** 环境探测：服务在不在 + 目标模型有没有下载。不下载、不加载。 */

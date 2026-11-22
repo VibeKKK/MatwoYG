@@ -177,17 +177,20 @@ test('formatCost：人读、4 位小数、没有 undefined 和 NaN', () => {
   assert.ok(!out.includes('NaN'));
   const lines = out.split('\n');
   assert.ok(lines.length <= 8);
-  assert.equal(lines.length, 4);                  // total + 三维各一行
+  // 2026-11-21：第 2 行新增「token 真测 X%」—— 账分 measured/estimated/unknown 三档，
+  // 不打这个比例，读账的人无法判断总额是量的还是猜的。行数从 4 变 5 是加指标，不是退化。
+  assert.equal(lines.length, 5);                  // total + 来源 + 三维各一行
   assert.ok(lines[0].startsWith('total calls=4 '));
   assert.ok(lines[0].includes('$1.8400'));        // 金额 4 位小数
   assert.ok(lines[0].includes('13.50s'));         // 13500ms 换成秒
-  assert.ok(lines[1].startsWith('lane '));
-  assert.ok(lines[1].includes('laneB=$1.5000'));  // 每维只列最贵的三项
-  assert.ok(lines[2].startsWith('model '));
-  assert.ok(lines[3].startsWith('task '));
+  assert.ok(lines[1].startsWith('token 真测 '));   // 来源行紧跟总额
+  assert.ok(lines[2].startsWith('lane '));
+  assert.ok(lines[2].includes('laneB=$1.5000'));  // 每维只列最贵的三项
+  assert.ok(lines[3].startsWith('model '));
+  assert.ok(lines[4].startsWith('task '));
   // 空汇总也不能打出 undefined/NaN
   const bare = formatCost({});
   assert.ok(!bare.includes('undefined'));
   assert.ok(!bare.includes('NaN'));
-  assert.equal(bare.split('\n').length, 4);
+  assert.equal(bare.split('\n').length, 5);
 });
