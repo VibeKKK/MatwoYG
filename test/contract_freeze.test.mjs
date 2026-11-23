@@ -26,11 +26,12 @@ function ok(cond, name) {
 // ——这是「只修不增」的机械实现：加动词必须同时改这张表和这条注释，改动本身留下痕迹。
 // 2026-11-21 补登 landed（判补丁落地率）：加它时只改了 cli-spec 没改这张表，
 // 冻结测试因此红了一整个提交周期 —— 恰好证明这张表在起作用，补登而不是放宽。
+// 2026-11-22 补登 signin（每日签到）。同一天同一个坑第二次：加动词忘了改这张表。
 const FROZEN = [
   'army', 'attest', 'batch', 'blind', 'board', 'check', 'cost', 'diff', 'doctor', 'done',
   'drain', 'edit', 'fanout', 'gate', 'go', 'health', 'hooks', 'judge', 'landed', 'mode', 'models',
   'new', 'patch', 'pitfall', 'pool', 'queue', 'raw', 'review', 'score', 'selfcheck',
-  'should', 'snapshot', 'spot', 'stage', 'state', 'stop', 'tail', 'tourney', 'triage', 'try',
+  'should', 'signin', 'realbatch', 'snapshot', 'spot', 'stage', 'state', 'stop', 'tail', 'tourney', 'triage', 'try',
 ];
 
 const actual = Object.keys(VERBS).sort();

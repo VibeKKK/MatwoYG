@@ -11,6 +11,8 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { attestFiles, auditAttestations, formatAudit, appendAttestation, readAttestations } from './lib/accept-attest.mjs';
+import { signinAll, formatSignin } from './signin/index.mjs';
+import { auditBatch, formatRealBatch } from './lib/real-batch.mjs';
 import fs from 'node:fs';
 import { discoverVotes as discoverReviewVotes } from './lib/review-feed.mjs';
 import { parseLines, progressLine, classifyLine, decideAbort, summarizeRun } from './lib/supervise.mjs';
@@ -1867,7 +1869,86 @@ function cmdSnapshot() {
   RESULT.data.snapshot = snap;
   return EXIT.ok;
 }
-const table = { doctor: cmdDoctor, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, raw: cmdRaw };
+
+// signin：每日签到领额度。
+// 三个设计约束（都是被坑出来的）：
+//   1) 先查后领 —— 已签就绝不重复发请求，接口不是我们的测试场。
+//   2) 领完必须回查 —— 接口回 0 不等于账上有，见过说成功但没到账的。
+//   3) BLOCKED 与 ALREADY 必须分开报 —— 前者是「签不了」，后者是「签过了」。
+//      混成一个，就等于从客户端换版本那天起静默漏签，而日志永远正常。
+const cmdSignin = async (args = [], RESULT = { data: {} }) => {
+  const opt = (name) => {
+    const i = args.indexOf(name);
+    if (i < 0) return null;
+    const v = args[i + 1];
+    return v && !v.startsWith('--') ? v : null;
+  };
+  const only = opt('--only');
+  const statusOnly = args.includes('--status');
+  const r = await signinAll(HERE, { only, statusOnly });
+  if (r.ok === false && !r.results) {
+    console.log('签到：' + r.reason);
+    RESULT.data.signin = { ok: false, reason: r.reason };
+    return r.exit || EXIT.usage;
+  }
+  if (JSON_MODE) {
+    RESULT.data.signin = {
+      at: r.at,
+      statusOnly: r.statusOnly,
+      exit: r.exit,
+      summary: r.summary,
+      results: r.results.map((x) => ({
+        provider: x.provider, label: x.label, state: x.state,
+        points: x.points ?? null, credits: x.credits ?? null,
+        report: x.report, next: x.next ?? null, ms: x.ms,
+      })),
+      ledger: r.ledger,
+    };
+  } else {
+    process.stdout.write(formatSignin(r) + String.fromCharCode(10));
+  }
+  return r.exit;
+};
+
+// realbatch：把言行一致这台仪器接到真产物上（以前只量过 owta 沙盒）。
+const cmdRealBatch = (args = [], RESULT = { data: {} }) => {
+  const opt = (name) => {
+    const i = args.indexOf(name);
+    if (i < 0) return null;
+    const v = args[i + 1];
+    return v && !v.startsWith('--') ? v : null;
+  };
+  const rootOpt = opt('--root');
+  let dir = args.find((a) => !a.startsWith('--') && a !== rootOpt);
+  if (!dir) {
+    // 默认挑「最新且真能核」的那一批：全零引用的批次量出来是「核不动 N」，
+    // 看着像仪器坏了，其实是那一批没写任何可核的东西。最多试 6 批，都不行就用最新那批。
+    const base = path.join(HERE, '.atw', 'fanout');
+    let names = [];
+    try { names = fs.readdirSync(base); } catch { names = []; }
+    const cands = names.map((n) => {
+      const full = path.join(base, n);
+      let has = false;
+      try { has = fs.readdirSync(full).some((x) => x.startsWith('child-') && x.endsWith('.md')); } catch { has = false; }
+      let mt = 0;
+      try { mt = fs.statSync(full).mtimeMs; } catch { mt = 0; }
+      return { full, has, mt };
+    }).filter((x) => x.has).sort((a, b) => b.mt - a.mt);
+    if (!cands.length) { RESULT.error = '找不到任何带 child-N.md 的批次：' + base; return EXIT.precondition; }
+    dir = cands[0].full;
+    for (const c of cands.slice(0, 20)) {
+      const probe = auditBatch(c.full, { root: rootOpt || HERE });
+      if (probe.ok && probe.parts.some((p) => p.ok && p.refs > 0)) { dir = c.full; break; }
+    }
+  }
+  const r = auditBatch(dir, { root: rootOpt || HERE });
+  RESULT.data.realbatch = r;
+  if (!r.ok) { RESULT.error = r.reason; process.stdout.write(formatRealBatch(r) + String.fromCharCode(10)); return EXIT.precondition; }
+  if (!JSON_MODE) process.stdout.write(formatRealBatch(r) + String.fromCharCode(10));
+  return EXIT.ok;
+};
+
+const table = { doctor: cmdDoctor, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {
