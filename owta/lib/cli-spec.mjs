@@ -282,6 +282,12 @@ export const VERBS = {
     summary: '这个世界到今天烧了多少次调用、多少毫秒、按通道和按代分开。活着是有代价的，代价得记账。',
     args: [],
   },
+  debt: {
+    usage: 'owta debt [--all]',
+    summary: 'S5 债役的账：谁欠谁多少、几笔没清。死了先抵债、剩下的才给子代 —— 血亲排在债主后面。',
+    args: [],
+    switches: ['--all', '--json'],
+  },
   audit: {
     usage: 'owta audit',
     summary: '世界自洽审计：地力累加对不对、票有没有主、credits 和答题次数对不对得上。只读，不改任何状态。',

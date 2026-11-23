@@ -15,6 +15,7 @@ import * as SCH from './schedule.mjs';
 import { EXIT } from './cli-spec.mjs';
 import crypto from 'node:crypto';
 import * as MOOD from './mood.mjs';
+import * as DEBT from './debt.mjs';
 
 // 情绪是世界的物理，但不是世界的命脉：撞情绪失败不该掀翻圈地本身。
 // 但也绝不静默 —— 静默会把「功能没接上」伪装成「功能正常」。
@@ -181,16 +182,46 @@ export function killAgent(root, id, why) {
   }
   heirs.sort((a, b) => b.gen - a.gen);
   const inherited = {};
-  owned.forEach((slot, i) => {
-    const h = heirs[i];
-    if (h) {
-      fs.writeFileSync(ownerFile(root, slot), h.id, 'utf8');
-      inherited[slot] = h.id;
-    } else {
-      try { fs.unlinkSync(ownerFile(root, slot)); } catch { /* 本来就没了 */ }
-      inherited[slot] = null;
+  // S5 债役：死者的地先抵债，剩下的才轮到子代。血亲排在债主后面 —— 这是物理，不是规则。
+  // 没债时 settle 原样返回全部地，行为与旧版逐字一致。
+  let debtInfo = null;
+  let debtLists = null;
+  try {
+    debtLists = DEBT.readDebts(root);
+    const settled = DEBT.settleOnDeath(debtLists, { who: id, tiles: owned });
+    debtInfo = { paid: settled.toCreditor, remainder: settled.remainder };
+    for (const x of settled.toCreditor) {
+      fs.writeFileSync(ownerFile(root, x.tile), x.to, 'utf8');
+      inherited[x.tile] = x.to;
+      try { nudge(root, x.to, 'debt-collected', '收了 ' + id + ' 的 ' + x.tile + '（生前欠 ' + x.amount + '）'); } catch { /* 情绪不掀翻清算 */ }
     }
-  });
+    if (settled.toCreditor.length) DEBT.writeDebts(root, settled.list);
+    // 抵完债剩下的地，才按原来的规矩给活着的子代
+    settled.remainder.forEach((slot, i) => {
+      const h = heirs[i];
+      if (h) {
+        fs.writeFileSync(ownerFile(root, slot), h.id, 'utf8');
+        inherited[slot] = h.id;
+      } else {
+        try { fs.unlinkSync(ownerFile(root, slot)); } catch { /* 本来就没了 */ }
+        inherited[slot] = null;
+      }
+    });
+  } catch {
+    // 债账坏了不该挡住继承本身：退回旧行为
+    owned.forEach((slot, i) => {
+      const h = heirs[i];
+      if (h) {
+        fs.writeFileSync(ownerFile(root, slot), h.id, 'utf8');
+        inherited[slot] = h.id;
+      } else {
+        try { fs.unlinkSync(ownerFile(root, slot)); } catch { /* 本来就没了 */ }
+        inherited[slot] = null;
+      }
+    });
+    debtInfo = null;
+    debtLists = null;
+  }
   // 拿到地这件事本身就是一次冲击：一个刚继承了一块地的人，忠诚上升、贪心下降。
   // 没分到地的子代不冲击 —— 「父亲死了但我一无所获」是另一种情绪，这个表里还没有。
   for (const [slot, heir] of Object.entries(inherited)) {
@@ -206,9 +237,11 @@ export function killAgent(root, id, why) {
     owned,
     inherited,
     mood: moodAtDeath ? { base: moodAtDeath.base, now: moodAtDeath.now, trail: moodAtDeath.trail } : null,
+    // 债账也进墓碑：史上「他是被债压死的还是饿死的」是两回事。
+    debt: debtInfo,
   }, null, 2), 'utf8');
-  appendHistory(root, id, { action: 'die', why: why || 'unknown', owned, inherited });
-  return { id, died: true, owned, inherited, heirs: heirs.map((h) => h.id) };
+  appendHistory(root, id, { action: 'die', why: why || 'unknown', owned, inherited, debt: debtInfo });
+  return { id, died: true, owned, inherited, debt: debtInfo, heirs: heirs.map((h) => h.id) };
 }
 
 /** 世界每轮末尾点一次名：连续 STARVE_ROUNDS 轮没干成任何事的人，饿死。 */

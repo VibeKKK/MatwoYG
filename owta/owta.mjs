@@ -25,6 +25,7 @@ import * as TALK from './lib/talk.mjs';
 // 签到领额度：与 atwo 共用同一份实现（signin/ 在仓库根），世界账本里不留痕 —— 它不是世界里的动作。
 import * as SIGNIN from '../signin/index.mjs';
 import * as COST from './lib/cost.mjs';
+import * as DEBT from './lib/debt.mjs';
 import * as DOCW from './lib/doctor-world.mjs';
 import * as MIND from './lib/mind.mjs';
 import * as REP from './lib/repair.mjs';
@@ -206,6 +207,22 @@ loadBazaar(BAZAAR);
       const s = COST.costSummary(WORLD);
       if (asJson) return out({ ok: true, exit: 0, ...s }, true);
       return out(COST.formatCost(s), false);
+    }
+
+    if (verb === 'debt') {
+      const list = DEBT.readDebts(WORLD);
+      const open = list.filter((d) => d.status !== 'paid');
+      const all = flags.all === true || flags.all === 'true';
+      if (asJson) {
+        return out({
+          ok: true,
+          exit: 0,
+          total: list.length,
+          open: open.length,
+          debts: all ? list : open,
+        }, true);
+      }
+      return out(DEBT.formatDebts(all ? list : open), false);
     }
 
     if (verb === 'audit') {
