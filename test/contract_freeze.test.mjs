@@ -28,8 +28,8 @@ function ok(cond, name) {
 // 冻结测试因此红了一整个提交周期 —— 恰好证明这张表在起作用，补登而不是放宽。
 // 2026-11-22 补登 signin（每日签到）。同一天同一个坑第二次：加动词忘了改这张表。
 const FROZEN = [
-  'army', 'attest', 'batch', 'blind', 'board', 'check', 'cost', 'diff', 'doctor', 'done',
-  'drain', 'edit', 'fanout', 'gate', 'go', 'health', 'hooks', 'judge', 'landed', 'mode', 'models',
+  'army', 'ask', 'attest', 'batch', 'blind', 'board', 'check', 'cost', 'diff', 'doctor', 'done',
+  'drain', 'edit', 'fanout', 'grant', 'truth', 'brief', 'inbox', 'gate', 'go', 'health', 'hooks', 'judge', 'landed', 'mode', 'models',
   'new', 'patch', 'pitfall', 'pool', 'queue', 'raw', 'review', 'score', 'selfcheck',
   'should', 'signin', 'realbatch', 'dispatch', 'snapshot', 'spot', 'stage', 'state', 'stop', 'tail', 'tourney', 'triage', 'try',
 ];

@@ -85,4 +85,31 @@ assert.equal(/require\(|from 'fs'|from 'node:fs'/.test(body), false, 'openq.mjs 
 assert.equal(/Math\.random/.test(body), false, 'openq.mjs 不许随机');
 assert.equal(/new Date\(/.test(body), false, 'openq.mjs 不许自己取时间（时间由调用方传）');
 
+
+// ── 撤销（reopen）：AI 能撤自己，不能撤人答过的 ──
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openq-reopen-'));
+  IO.ask(dir, ok({ q: '要不要把 buy 的价格调一下试试' }));
+  const id = IO.readEvents(dir)[0].id;
+  assert.match(IO.reopen(dir, id, { reason: 'x' }).reason, /还开着/, '开着的没有可撤的');
+  assert.equal(IO.answer(dir, id, '要', { note: '先试' }).ok, true);
+  const ai = IO.reopen(dir, id, { reason: '我反悔', by: 'ai' });
+  assert.equal(ai.ok, false, 'AI 不许撤人答过的');
+  assert.match(ai.reason, /--by human/);
+  assert.equal(Q.replay(IO.readEvents(dir)).get(id).status, Q.STATUS.answered, '被拒时状态不动');
+  const hu = IO.reopen(dir, id, { reason: '我说错了', by: 'human' });
+  assert.equal(hu.ok, true);
+  assert.equal(hu.prev, '要');
+  const cur = Q.replay(IO.readEvents(dir)).get(id);
+  assert.equal(cur.status, Q.STATUS.open, '撤回后回到待拍板');
+  assert.equal(cur.prevDecided, '要', '历史留着');
+  assert.equal(cur.reopenCount, 1);
+  assert.equal(IO.readEvents(dir).length, 3, '不删事件，只追加');
+  // 超期按 fallback 自动结的，AI 撤得动（那本来就不是人决定的）
+  const s = Q.settleEvent(id, { at: '2026-11-30T00:00:00.000Z', note: '超期' }); // 签名是 settleEvent(id, o)，传成一个对象 id 就成了对象，replay 认不到
+  IO.appendEvents(dir, [s]);
+  assert.equal(IO.reopen(dir, id, { reason: '自动结的不算数' }).ok, true, 'AI 可撤 auto 结的');
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 console.log('openq 全部通过');

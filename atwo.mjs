@@ -66,6 +66,11 @@ import { pitfallRecord, appendPitfall, readPitfalls, matchPitfalls, renderPitfal
 import { scoreRecord, appendScore, readScore, summarizeScores, dailyTrend, delta } from './lib/score.mjs';
 // 抽查（2026-11-21）：随机挑一条通道真发一句话。11-20 一天四次「日志看着像跑过了、其实没派给它」，
 // 靠人盯日志抓不全，所以让程序按概率自己验。
+import * as OPENQ from './lib/openq-cli.mjs';
+import * as GRANTS from './lib/grants-cli.mjs';
+import * as TRUTH from './lib/truth-cli.mjs';
+import { makeTruthVerb } from './lib/truth-verb.mjs';
+import * as BRIEF from './lib/brief-cli.mjs';
 import { makeSpotVerb } from './lib/spot-cli.mjs';
 import { shouldSpot, pickSpot, runSpot, recordSpot, checkRoute } from './lib/spotcheck.mjs';
 import { routeTask as routeTaskOf } from './lib/swarm.mjs';
@@ -1881,6 +1886,155 @@ function cmdSnapshot() {
 //   2) 领完必须回查 —— 接口回 0 不等于账上有，见过说成功但没到账的。
 //   3) BLOCKED 与 ALREADY 必须分开报 —— 前者是「签不了」，后者是「签过了」。
 //      混成一个，就等于从客户端换版本那天起静默漏签，而日志永远正常。
+// grant：MatwoYG L5 人层的最小形态 —— 人给的边界，机器执行。
+const cmdGrant = (args = [], RESULT = { data: {} }) => {
+  const opt = (name) => {
+    const i = args.indexOf(name);
+    if (i < 0) return null;
+    const v = args[i + 1];
+    return v && !v.startsWith('--') ? v : null;
+  };
+  const rest = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a.startsWith('--')) { if (!['--write', '--run', '--no-write', '--no-run'].includes(a)) i++; continue; }
+    rest.push(a);
+  }
+  const sub = String(rest[0] || '');
+  const lane = opt('--lane') || 'ollama';
+
+  if (sub === 'check') {
+    const ctx = {
+      verb: opt('--verb') || 'fanout',
+      lane,
+      parts: opt('--parts') != null ? Number(opt('--parts')) : undefined,
+      write: args.includes('--write'),
+      run: args.includes('--run'),
+      by: opt('--by') || 'ai',
+    };
+    if (opt('--est') != null) ctx.estimateUsd = Number(opt('--est'));
+    const r = GRANTS.check(HERE, ctx);
+    RESULT.data.grant = r;
+    if (JSON_MODE) { process.stdout.write(JSON.stringify(r, null, 2) + String.fromCharCode(10)); return r.verdict === 'deny' ? EXIT.usage : EXIT.ok; }
+    const mark = r.verdict === 'allow' ? '✓ 放行' : (r.verdict === 'ask' ? '? 要问人' : '✗ 不许');
+    process.stdout.write(mark + ' · ' + r.reason + String.fromCharCode(10));
+    if (!r.signed) process.stdout.write('  注意：还没有人签过授权书，现在用的是保守默认（' + r.path + '）' + String.fromCharCode(10));
+    if (r.verdict === 'ask') process.stdout.write('  该问的：atwo ask "' + GRANTS.toAskInput(ctx, r).q + '" --options ' + GRANTS.toAskInput(ctx, r).options.join(',') + ' --fallback 不放开 --why "' + r.reason + '"' + String.fromCharCode(10));
+    return EXIT.ok;
+  }
+
+  if (sub === 'set') {
+    const patch = {};
+    const num = (k) => (opt(k) != null ? Number(opt(k)) : undefined);
+    if (num('--parts') != null) patch.partsMax = num('--parts');
+    if (num('--usd') != null) patch.costUsdPerDay = num('--usd');
+    if (args.includes('--write')) patch.allowWrite = true;
+    if (args.includes('--no-write')) patch.allowWrite = false;
+    if (args.includes('--run')) patch.allowRun = true;
+    if (args.includes('--no-run')) patch.allowRun = false;
+    const lanes = opt('--lanes');
+    if (lanes) patch.lanes = String(lanes).split(',').map((x) => x.trim()).filter(Boolean);
+    if (opt('--until')) patch.until = opt('--until');
+    const r = GRANTS.set(HERE, opt('--lane') || '*', patch, { by: opt('--by') || '', owner: opt('--owner') });
+    RESULT.data.grant = r;
+    if (JSON_MODE) { process.stdout.write(JSON.stringify(r, null, 2) + String.fromCharCode(10)); return r.ok ? EXIT.ok : EXIT.usage; }
+    process.stdout.write((r.ok ? '授权已更新 → version ' + r.version + '（' + r.path + '）' : r.reason) + String.fromCharCode(10));
+    return r.ok ? EXIT.ok : EXIT.usage;
+  }
+
+  const rr = GRANTS.readGrants(HERE);
+  const spent = GRANTS.spentToday(HERE);
+  RESULT.data.grant = { signed: rr.signed, path: rr.path, spent: spent.usd, calls: spent.calls };
+  if (JSON_MODE) { process.stdout.write(JSON.stringify({ ...RESULT.data.grant, grants: rr.grants || GRANTS.defaultGrants() }, null, 2) + String.fromCharCode(10)); return EXIT.ok; }
+  process.stdout.write(GRANTS.formatGrants(rr.grants) + String.fromCharCode(10));
+  process.stdout.write('今日已花 ' + spent.usd.toFixed(4) + ' USD / ' + spent.calls + ' 次调用' + String.fromCharCode(10));
+  if (!rr.signed) process.stdout.write('（没有 authority/grants.json —— 用的是默认授权，谁都没签过）' + String.fromCharCode(10));
+  return EXIT.ok;
+};
+
+// openq：待拍板队列（AI 侧入队，人侧出队）。人不在场时不阻塞，按 fallback 结。
+
+const __openqRest = (args) => {
+  const flags = ['--options', '--fallback', '--why', '--blocks', '--from', '--note', '--reason', '--ttl'];
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (flags.includes(a)) { i++; continue; }
+    if (a.startsWith('--')) continue;
+    out.push(a);
+  }
+  return out;
+};
+
+const cmdAsk = (args = [], RESULT = { data: {} }) => {
+  const opt = (name) => {
+    const i = args.indexOf(name);
+    if (i < 0) return null;
+    const v = args[i + 1];
+    return v && !v.startsWith('--') ? v : null;
+  };
+  const rest = __openqRest(args);
+  const q = String(rest[0] || '').trim();
+  const options = String(opt('--options') || '').split(',').map((x) => x.trim()).filter(Boolean);
+  let r;
+  try {
+    r = OPENQ.ask(HERE, { q, options, fallback: opt('--fallback'), why: opt('--why'), blocks: opt('--blocks'), from: opt('--from') });
+  } catch (e) {
+    RESULT.data.openq = { ok: false, reason: e.message };
+    if (JSON_MODE) { process.stdout.write(JSON.stringify(RESULT.data.openq, null, 2) + String.fromCharCode(10)); return EXIT.usage; }
+    process.stdout.write('不收这条问题：' + e.message + String.fromCharCode(10));
+    return EXIT.usage;
+  }
+  RESULT.data.openq = r;
+  if (JSON_MODE) { process.stdout.write(JSON.stringify(r, null, 2) + String.fromCharCode(10)); return EXIT.ok; }
+  process.stdout.write('已排队 ' + r.id + '：' + q + String.fromCharCode(10));
+  process.stdout.write('  默认（人不说话就按这个办）：' + opt('--fallback') + String.fromCharCode(10));
+  process.stdout.write('  人侧入口：atwo inbox' + String.fromCharCode(10));
+  return EXIT.ok;
+};
+
+const cmdInbox = (args = [], RESULT = { data: {} }) => {
+  const opt = (name) => {
+    const i = args.indexOf(name);
+    if (i < 0) return null;
+    const v = args[i + 1];
+    return v && !v.startsWith('--') ? v : null;
+  };
+  const rest = __openqRest(args);
+  const sub = String(rest[0] || '');
+  const ttlRaw = opt('--ttl');
+  const ttlDays = ttlRaw == null ? undefined : Number(ttlRaw);
+  if (sub === 'answer') {
+    const r = OPENQ.answer(HERE, String(rest[1] || ''), String(rest[2] || ''), { note: opt('--note') });
+    RESULT.data.openq = r;
+    if (JSON_MODE) { process.stdout.write(JSON.stringify(r, null, 2) + String.fromCharCode(10)); return r.ok ? EXIT.ok : EXIT.usage; }
+    process.stdout.write((r.ok ? '已答 ' + r.id + ' → ' + r.choice : r.reason) + String.fromCharCode(10));
+    return r.ok ? EXIT.ok : EXIT.usage;
+  }
+  if (sub === 'reopen') {
+    const r = OPENQ.reopen(HERE, String(rest[1] || ''), { reason: opt(--why) || opt(--reason), by: opt(--by) || 'ai' });
+    RESULT.data.openq = r;
+    if (JSON_MODE) { process.stdout.write(JSON.stringify(r, null, 2) + String.fromCharCode(10)); return r.ok ? EXIT.ok : EXIT.usage; }
+    process.stdout.write((r.ok ? '已撤回 ' + r.id + '（原来 ' + r.prevStatus + ' → ' + r.prev + '）—— 它重新回到待拍板' : r.reason) + String.fromCharCode(10));
+    return r.ok ? EXIT.ok : EXIT.usage;
+  }
+  if (sub === 'drop') {
+    const r = OPENQ.drop(HERE, String(rest[1] || ''), opt('--reason'));
+    RESULT.data.openq = r;
+    if (JSON_MODE) { process.stdout.write(JSON.stringify(r, null, 2) + String.fromCharCode(10)); return r.ok ? EXIT.ok : EXIT.usage; }
+    process.stdout.write((r.ok ? '已丢弃 ' + r.id : r.reason) + String.fromCharCode(10));
+    return r.ok ? EXIT.ok : EXIT.usage;
+  }
+  const r = OPENQ.inbox(HERE, { ttlDays: Number.isFinite(ttlDays) ? ttlDays : undefined });
+  RESULT.data.openq = { openCount: r.openCount, settledNow: r.settledNow };
+  if (JSON_MODE) {
+    process.stdout.write(JSON.stringify({ openCount: r.openCount, settledNow: r.settledNow, qs: r.qs }, null, 2) + String.fromCharCode(10));
+    return EXIT.ok;
+  }
+  process.stdout.write((args.includes('--all') ? r.all : r.text) + String.fromCharCode(10));
+  return EXIT.ok;
+};
+
 const cmdSignin = async (args = [], RESULT = { data: {} }) => {
   const opt = (name) => {
     const i = args.indexOf(name);
@@ -2064,7 +2218,16 @@ const cmdDispatch = async (args = [], RESULT = { data: {} }) => {
   return EXIT.ok;
 };
 
-const table = { doctor: cmdDoctor, dispatch: cmdDispatch, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, raw: cmdRaw };
+const cmdTruth = makeTruthVerb({ EXIT, HERE, truth: TRUTH, get jsonMode() { return JSON_MODE; } });
+
+const cmdBrief = (args = [], RESULT = { data: {} }) => {
+  const b = BRIEF.run(HERE);
+  RESULT.data.brief = b;
+  if (JSON_MODE) { process.stdout.write(JSON.stringify(b, null, 2) + String.fromCharCode(10)); return EXIT.ok; }
+  process.stdout.write(BRIEF.formatBrief(b) + String.fromCharCode(10));
+  return EXIT.ok;
+};
+const table = { doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, brief: cmdBrief, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {

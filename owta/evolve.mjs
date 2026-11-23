@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { evolve, loadDemand, buildMutatePrompt, extractEdits, applyEdits } from './lib/evolve.mjs';
 import { resolveAsk, laneIds } from '../lib/lanes.mjs';
 import { judgeDifficulty, formatDifficulty, withSample } from './lib/difficulty.mjs';
+import { candidateFromBest, writeCandidateSet } from './lib/mg-candidates.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // 2026-11-20 真 bug：这里原本是 process.cwd() —— 在仓库根跑进化，会把 CHRONICLE.md、
@@ -161,6 +162,41 @@ if (probe) {
   console.log('难度探针：' + realGens + ' 代 × ' + realPop + ' 个体（' + (realGens - 1) * realPop + ' 次调用）· 耗时 ' + secs + 's · ' + g0.best + ' → ' + g1.best + '（需求线 ' + demand.baseline + '）');
   console.log(formatDifficulty(withSample(d, (realGens - 1) * realPop)));
   process.exit(d.verdict === 'fits' ? 0 : 3);
+}
+
+// --- MG 接线：把这一轮吐成 atwo 的候选契约，省掉「人手工 cp 最好产物」那一步 ---
+const candOut = argOf(argv, 'candidates-out', '');
+if (candOut || argv.includes('--json')) {
+  const cases = Number(demand.judge && demand.judge.cases) || 1;
+  const unit = (demand.judge && demand.judge.file) || '';
+  const task = demand.task || path.basename(path.dirname(demandPath));
+  const cands = [];
+  if (res.bestEver && res.bestEver.text) {
+    const c = candidateFromBest({ best: res.bestEver, cases, unit, wallMs: secs * 1000, tokens: res.tokens });
+    // 产物落盘：不在 .arena 里留一份「会过期的最好产物」，直接落到候选集旁边。
+    const stem = candOut ? candOut.replace(/\.[^.]+$/, '') : path.join(ROOT, '.arena', 'cand-owta-' + task);
+    c.file = stem + '.mjs';
+    fs.mkdirSync(path.dirname(c.file), { recursive: true });
+    fs.writeFileSync(c.file, res.bestEver.text, 'utf8');
+    cands.push(c);
+  }
+  const doc = {
+    contract: 'atwo-candidates/1',
+    task,
+    unit,
+    // 判官自检从三处取：demand 自己写的 > 命令行给的 > 没有（没有就不给外部判官否决权，如实降级）
+    judgeSelfcheck: demand.judgeSelfcheck
+      || (argOf(argv, 'judge-ref', '') !== '' && argOf(argv, 'judge-stub', '') !== ''
+        ? { ref: Number(argOf(argv, 'judge-ref', 0)), stub: Number(argOf(argv, 'judge-stub', 0)) }
+        : null),
+    candidates: cands,
+  };
+  if (candOut) writeCandidateSet({ file: candOut, task, unit, judgeSelfcheck: doc.judgeSelfcheck, candidates: cands });
+  if (argv.includes('--json')) {
+    console.log(JSON.stringify({ ...doc, lineage: res.lineageFile, gens: res.gens, ascend: res.ascend, beat: res.beatDemand }, null, 2));
+  } else if (candOut) {
+    console.log('候选集 ' + candOut + '（' + cands.length + ' 份 · 可直接喂 atwo dispatch --candidates）');
+  }
 }
 
 process.exit(res.beatDemand ? 0 : 1);
