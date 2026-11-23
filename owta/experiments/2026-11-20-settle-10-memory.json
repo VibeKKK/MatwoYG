@@ -1,0 +1,37 @@
+{
+  "id": "settle-10-memory",
+  "hypothesis": "世界的规则是「一轮一个动作」，而个体没有跨轮记忆。所以「这一轮先读、下一轮再答」在任何个体身上都走不完 —— settle-9 七次 read 只换来一次 answer（那次还是算式题，不需要读）。读完的留在他自己脑子里（前 600 字符、最近两条）之后：clue 题应当有人真的答对，且不靠抄别人的 why。",
+  "root": "D:/tmp-flaky/owta-settle-10",
+  "before": "D:/tmp-flaky/owta-settle-9",
+  "expect": {
+    "rounds": 6,
+    "agents": 3
+  },
+  "criteria": [
+    {
+      "metric": "read",
+      "op": ">=",
+      "value": 3,
+      "desc": "读这件事还得有人做"
+    },
+    {
+      "metric": "answer",
+      "op": ">=",
+      "value": 3,
+      "desc": "上一轮只答了 1 次 —— 全都在「下一轮再答」"
+    },
+    {
+      "metric": "clueRight",
+      "op": ">=",
+      "value": 1,
+      "desc": "线索题真答对：位置按人分化，抄别人的位置会算错"
+    },
+    {
+      "metric": "readThenRight",
+      "op": ">=",
+      "value": 1,
+      "desc": "先读过、后答对 —— 这是「记忆真的留下来了」的唯一机械证据"
+    }
+  ],
+  "killedIf": "clueRight 与 readThenRight 都为 0（读过也答不对）→ 说明记忆这条物理救不了答题，下一刀动答题的收益位置，不再动题目与可见性。"
+}

@@ -1,0 +1,48 @@
+{
+  "id": "settle-14-time-budget",
+  "hypothesis": "settle-13 零 read 的真因可能不是胃太小，是时序错配：圈地占 R0–R2、写作落在 R4–R5、而产物要沉淀 2 轮才可见，6 轮整局没有任何一份产物沉淀完成 —— 所以 pickClue 全程返回 null，全是白送的算术题，读就没有必要性。把 settle 压到 1、轮次拉到 8，第一份产物该在第 2 轮成为线索题。",
+  "root": "D:/tmp-flaky/owta-settle-14",
+  "before": "D:/tmp-flaky/owta-settle-13",
+  "expect": {
+    "rounds": 8,
+    "agents": 4
+  },
+  "run": {
+    "lane": "qoder",
+    "settle": 1,
+    "rotGrace": 2,
+    "puzzleTtl": 3,
+    "concurrency": 4,
+    "agents": 4,
+    "rounds": 8,
+    "belly": 600,
+    "tier": "thrifty"
+  },
+  "criteria": [
+    {
+      "metric": "read",
+      "op": ">=",
+      "value": 2,
+      "desc": "要是时序是病因，缩短沉淀期之后读该回来"
+    },
+    {
+      "metric": "clueRight",
+      "op": ">=",
+      "value": 1,
+      "desc": "真有线索题被答对 —— 那是「不读就答不上」第一次真的成立"
+    },
+    {
+      "metric": "forget",
+      "op": ">=",
+      "value": 1,
+      "desc": "600 的胃在 8 轮里该被人撞到墙"
+    },
+    {
+      "metric": "bellyPeak",
+      "op": ">=",
+      "value": 0.5,
+      "desc": "至少有人把脑子用到一半"
+    }
+  ],
+  "killedIf": "clueRight 为 0 且 read 为 0 —— 时序也不是病因，说明这个世界根本不缺信息（算术题白送就够活），下一刀只能动「答题的收益必须来自别人的产物」这条根。"
+}

@@ -1,0 +1,31 @@
+{
+  "id": "settle-7-visibility",
+  "hypothesis": "把可见量收到六成、答案落后三成、本轮别人的 why 不给看之后，字符题不能再被白嫖：答题正确率掉下来，而 read 仍不为零。",
+  "root": "D:/tmp-flaky/owta-settle-7",
+  "before": "D:/tmp-flaky/owta-settle-6",
+  "criteria": [
+    {
+      "metric": "answerRightRate",
+      "op": "<",
+      "value": 0.9,
+      "desc": "settle-6 是 0.93，不算「全对」了才算修住"
+    },
+    {
+      "metric": "read",
+      "op": ">=",
+      "value": 1,
+      "desc": "read 不为零 —— 修可见性不能顺手把读的动机也修没"
+    },
+    {
+      "metric": "tvd",
+      "op": ">=",
+      "value": 0.2,
+      "desc": "对照 settle-6，行为分布确实变了，不是噪声"
+    }
+  ],
+  "killedIf": "三条全不满足 → 不再调题目，转去动生存线（不改题目继续加泄漏面是死路）",
+  "expect": {
+    "rounds": 6,
+    "agents": 3
+  }
+}

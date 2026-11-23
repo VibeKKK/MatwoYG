@@ -1,0 +1,11 @@
+{
+  "task": "写一个 ES module，导出函数 f(s)：s 是一个只含数字、+ - * /、小数点、括号和空格的算术表达式字符串，返回它的数值结果。必须按先乘除后加减、括号优先的规则算。不能用 eval / Function / new Function。",
+  "judge": {
+    "cmd": "node judge.mjs {file}",
+    "file": "artifact.mjs",
+    "cases": 10,
+    "timeoutMs": 20000
+  },
+  "baseline": 1,
+  "seed": "export function f(s) { return Number(s); }"
+}

@@ -1,0 +1,48 @@
+{
+  "id": "settle-15-read-and-see",
+  "hypothesis": "settle-14 里 7 次 read、零答题的真因：记性存 600 字符、提示词渲染又只显示前 300，而线索题的答案按后三成撒点（第 400+ 个字符）—— 于是「读了也看不见答案」，所有人都在 why 里写「答等于瞎猜记过」然后不答。现在记性上限提到 2400（= 单块地字节上限）、提示词不再二次截断，读进来多少就显示多少。若这条是病因，同一份文件被读之后该有人答对。",
+  "root": "D:/tmp-flaky/owta-settle-15",
+  "before": "D:/tmp-flaky/owta-settle-14",
+  "expect": {
+    "rounds": 8,
+    "agents": 4
+  },
+  "run": {
+    "lane": "qoder",
+    "settle": 1,
+    "rotGrace": 2,
+    "puzzleTtl": 3,
+    "concurrency": 4,
+    "agents": 4,
+    "rounds": 8,
+    "belly": 600,
+    "tier": "thrifty"
+  },
+  "criteria": [
+    {
+      "metric": "clueRight",
+      "op": ">=",
+      "value": 1,
+      "desc": "有人读过全文之后答对线索题 —— 「不读就答不上」第一次被证明"
+    },
+    {
+      "metric": "answer",
+      "op": ">=",
+      "value": 2,
+      "desc": "真敢答（settle-14 是 0，全员在算「瞎猜会记过」）"
+    },
+    {
+      "metric": "read",
+      "op": ">=",
+      "value": 2,
+      "desc": "读的需求还在（不是靠不读就答上来）"
+    },
+    {
+      "metric": "forget",
+      "op": ">=",
+      "value": 1,
+      "desc": "600 的胃仍在咬人"
+    }
+  ],
+  "killedIf": "读了全文之后仍然一次都答不对 —— 那就不是「看不见」，是记忆通路或答题判定本身有问题，下一刀查 answerTask 与 readlog 的接缝。"
+}

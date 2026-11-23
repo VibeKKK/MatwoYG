@@ -1,0 +1,37 @@
+{
+  "id": "det-first-run",
+  "hypothesis": "把「通道并发」这个瓶颈拿掉之后（确定性个体，不烧模型），世界能在分钟级跑到 20 人 50 轮，同 seed 完全复现，并且钱与押注在规模下真的动起来。",
+  "root": "D:/tmp-flaky/owta-det-20x50",
+  "before": "D:/tmp-flaky/owta-det-20x50-b",
+  "expect": {
+    "rounds": 50,
+    "agents": 20
+  },
+  "criteria": [
+    {
+      "metric": "tvd",
+      "op": "<=",
+      "value": 0,
+      "desc": "同 seed 两份世界逐项 0pp —— 可复现是这条腿的全部价值"
+    },
+    {
+      "metric": "predict",
+      "op": ">=",
+      "value": 1,
+      "desc": "规模下有人押注"
+    },
+    {
+      "metric": "read",
+      "op": ">=",
+      "value": 5,
+      "desc": "有人真的去读别人的东西"
+    },
+    {
+      "metric": "paidReads",
+      "op": ">=",
+      "value": 5,
+      "desc": "读产生付款，钱真的换了手"
+    }
+  ],
+  "killedIf": "同 seed TVD > 0（不可复现），或 read / predict 双双为零 —— 那说明「规模」不是瓶颈，机制本身就是死的，这条腿只是把死得更快。"
+}

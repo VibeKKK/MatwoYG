@@ -1,0 +1,48 @@
+{
+  "id": "settle-12-belly",
+  "hypothesis": "给每个人一个会装满的上下文预算之后，read 会从「不读」或「无脑读」变成有取舍的读 —— 因为读第一次有了私人代价，而「被人读」也就等于别人替你花了预算。",
+  "root": "D:/tmp-flaky/owta-settle-12",
+  "before": "D:/tmp-flaky/owta-settle-10",
+  "expect": {
+    "rounds": 6,
+    "agents": 4
+  },
+  "run": {
+    "lane": "qoder",
+    "settle": 2,
+    "rotGrace": 2,
+    "puzzleTtl": 3,
+    "concurrency": 4,
+    "agents": 4,
+    "rounds": 6,
+    "belly": 3000,
+    "tier": "thrifty"
+  },
+  "criteria": [
+    {
+      "metric": "read",
+      "op": ">=",
+      "value": 2,
+      "desc": "还是得有人读 —— 预算不是让人不读，是让人挑着读"
+    },
+    {
+      "metric": "readThenRight",
+      "op": ">=",
+      "value": 1,
+      "desc": "读完能答对：说明那一次读是他算过账的，不是手滑"
+    },
+    {
+      "metric": "bellyPeak",
+      "op": ">=",
+      "value": 0.5,
+      "desc": "至少有人把脑子用到一半以上 —— 预算真的在咬人"
+    },
+    {
+      "metric": "forget",
+      "op": ">=",
+      "value": 1,
+      "desc": "有人为了装下新东西主动丢掉旧的：这是这个世界第一次出现「取舍」这个动作"
+    }
+  ],
+  "killedIf": "read 为 0 且 bellyPeak 为 0 —— 预算根本没进他的视野，那就不是机制问题，是我提示词里没把它写成一件真事。"
+}

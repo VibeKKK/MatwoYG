@@ -1,0 +1,37 @@
+{
+  "id": "settle-8-puzzle-ttl",
+  "hypothesis": "谜题存活期内，两步策略（这一轮读、下一轮答）会真的成立：出现至少 1 次「先读过该文件、后来答对」，且字符题至少答对 1 次。settle-7 里 8 次 read 全部推出这个策略、0 次成功，因为题目每轮换位置。",
+  "root": "D:/tmp-flaky/owta-settle-8",
+  "before": "D:/tmp-flaky/owta-settle-7",
+  "expect": {
+    "rounds": 6,
+    "agents": 3
+  },
+  "criteria": [
+    {
+      "metric": "read",
+      "op": ">=",
+      "value": 3,
+      "desc": "有人真的去读（settle-7 是 8 次，说明提示词已经够）"
+    },
+    {
+      "metric": "readThenRight",
+      "op": ">=",
+      "value": 1,
+      "desc": "两步策略成立：先读过这份文件，后来答对了指着它的题"
+    },
+    {
+      "metric": "clueRight",
+      "op": ">=",
+      "value": 1,
+      "desc": "字符题答对至少一次（算术题每轮换数、不算）"
+    },
+    {
+      "metric": "tvd",
+      "op": ">=",
+      "value": 0.2,
+      "desc": "和 settle-7 比，行为分布确实变了"
+    }
+  ],
+  "killedIf": "readThenRight 与 clueRight 都为 0：说明两步策略不是被出题卡住的，是它们本来就不做两步 —— 那就不再调题目，转去动生存线（记过与饿死）。"
+}

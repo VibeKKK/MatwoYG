@@ -1,0 +1,48 @@
+{
+  "id": "settle-13-belly-small",
+  "hypothesis": "胃的容量对齐世界的产物尺度（600 字，而产物是 171–391 字节量级）之后，预算会真的咬人：有人撞到墙、有人被迫 forget 丢掉旧的 —— 这个世界第一次出现「两个都对但不能都要」的取舍。",
+  "root": "D:/tmp-flaky/owta-settle-13",
+  "before": "D:/tmp-flaky/owta-settle-12",
+  "expect": {
+    "rounds": 6,
+    "agents": 4
+  },
+  "run": {
+    "lane": "qoder",
+    "settle": 2,
+    "rotGrace": 2,
+    "puzzleTtl": 3,
+    "concurrency": 4,
+    "agents": 4,
+    "rounds": 6,
+    "belly": 600,
+    "tier": "thrifty"
+  },
+  "criteria": [
+    {
+      "metric": "read",
+      "op": ">=",
+      "value": 2,
+      "desc": "还是得有人读 —— 预算不是让人不读，是让人挑着读"
+    },
+    {
+      "metric": "bellyPeak",
+      "op": ">=",
+      "value": 0.5,
+      "desc": "600 的预算里至少有人用到一半 —— 上一轮 3000 只用到 6%，等于没有墙"
+    },
+    {
+      "metric": "forget",
+      "op": ">=",
+      "value": 1,
+      "desc": "有人为了装下新东西主动丢掉旧的：取舍第一次出现"
+    },
+    {
+      "metric": "readThenRight",
+      "op": ">=",
+      "value": 1,
+      "desc": "读完能答对：那一次读是算过账的"
+    }
+  ],
+  "killedIf": "forget 为 0 且 bellyPeak < 0.5 —— 连 600 字都撞不到墙，说明不是容量问题，是它根本不愿意为读付任何代价，那就得动「读」的收益而不是成本。"
+}

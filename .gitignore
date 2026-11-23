@@ -111,4 +111,11 @@ docs/decisions/evidence/
 quarry/work/
 quarry/_probe/
 quarry/**/*.bak*
-owta/
+# owta 已入库（2026-11-23）：源码保留，运行时产物仍排除
+owta/.arena/
+owta/o/
+owta/out/
+owta/_probe/
+owta/node_modules/
+owta/**/*.bak*
+owta/demo/metrics/

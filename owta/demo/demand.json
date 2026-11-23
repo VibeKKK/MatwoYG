@@ -1,0 +1,11 @@
+{
+  "task": "写一个 ES module 文件，导出函数 f(n)，返回 1+2+...+n（n 是非负整数）。不能用循环里的字符串拼接，必须返回 number。",
+  "judge": {
+    "cmd": "node judge.mjs {file}",
+    "file": "artifact.mjs",
+    "cases": 5,
+    "timeoutMs": 20000
+  },
+  "baseline": 1,
+  "seed": "export function f(n) { return n; }"
+}

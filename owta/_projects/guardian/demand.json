@@ -1,0 +1,13 @@
+{
+  "task": "写一个 ES module 文件 lib/lane-guard.mjs，只做判断不做副作用：探测结果进、该不该重启出。必须导出 summarizeProbe(probes)、decideRestart({now,lastAliveAt,lastRestartAt,graceMs,backoffMs})、formatGuardReport({alive,dead,unknown,allDown}) 三个函数，签名与行为逐条见 context 里的 SPEC.md。纯函数：不读文件、不联网、不 spawn、不看环境变量、不依赖当前时间。",
+  "judge": {
+    "cmd": "node gate.mjs {file}",
+    "file": "artifact.mjs",
+    "cases": 15,
+    "timeoutMs": 20000
+  },
+  "baseline": 1,
+  "mutation": "rewrite",
+  "context": ["SPEC.md"],
+  "seed": "export function summarizeProbe(probes) { return undefined; }\nexport function decideRestart(o) { return undefined; }\nexport function formatGuardReport(s) { return undefined; }\n"
+}

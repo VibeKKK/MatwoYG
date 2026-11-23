@@ -1,0 +1,12 @@
+{
+  "task": "写一个 ES module，导出函数 f(n)：返回斐波那契数列第 n 项（f(0)=0, f(1)=1, f(n)=f(n-1)+f(n-2)），n 最大到 90。两个硬约束：① 数字必须精确（n 超过 78 时 JS 的 Number 会丢精度，你要自己想办法）② 12 个用例必须在 400 毫秒内全部算完（朴素递归过不了）。不能预先算好一张表硬编码 —— 必须真的计算。",
+  "judge": {
+    "cmd": "node judge.mjs {file}",
+    "file": "artifact.mjs",
+    "cases": 12,
+    "timeoutMs": 8000
+  },
+  "baseline": 1,
+  "seed": "export function f(n) { if (n < 2) return n; return f(n - 1) + f(n - 2); }",
+  "mutation": "rewrite"
+}
