@@ -1,0 +1,83 @@
+{
+  "contract": "atwo-candidates/1",
+  "task": "undici 8.13.1 · test/timers.js（14 条断言，外部判官）",
+  "judgeSelfcheck": {
+    "ref": 1,
+    "stub": 0.14285714285714285
+  },
+  "note": "读数是 2026-11-23 真跑 judge.mjs 得到的：__ref 14/14、seed 2/14、gen-3 6/14。who 用真实来源名，没有为了让对比好看而改标签。",
+  "candidates": [
+    {
+      "who": "ground-ref",
+      "unit": "lib/util/timers.js",
+      "file": "quarry/work/undici-timersA/__ref.js",
+      "mech": {
+        "compile": true,
+        "test": true,
+        "ext": true
+      },
+      "tri": {
+        "value": 1,
+        "confidence": 1
+      },
+      "meter": {
+        "verified": 14,
+        "wallMs": 0,
+        "tokens": 0,
+        "bytes": 12453
+      },
+      "attest": {
+        "hash": "f7d9e0f61226f0fb",
+        "ok": true
+      }
+    },
+    {
+      "who": "owta-gen3",
+      "unit": "lib/util/timers.js",
+      "file": "owta/.arena/history/gen-3/g3p1.mjs",
+      "mech": {
+        "compile": true,
+        "test": true,
+        "ext": false
+      },
+      "tri": {
+        "value": 1,
+        "confidence": 0.99
+      },
+      "meter": {
+        "verified": 6,
+        "wallMs": 12200,
+        "tokens": 0,
+        "bytes": 2895
+      },
+      "attest": {
+        "hash": "2f18fd9e56722663",
+        "ok": true
+      }
+    },
+    {
+      "who": "seed-stub",
+      "unit": "lib/util/timers.js",
+      "file": "quarry/work/undici-timersA/seed.mjs",
+      "mech": {
+        "compile": true,
+        "test": true,
+        "ext": false
+      },
+      "tri": {
+        "value": 0,
+        "confidence": 0
+      },
+      "meter": {
+        "verified": 2,
+        "wallMs": 0,
+        "tokens": 0,
+        "bytes": 572
+      },
+      "attest": {
+        "hash": "f51cf5fb0ddcd206",
+        "ok": true
+      }
+    }
+  ]
+}

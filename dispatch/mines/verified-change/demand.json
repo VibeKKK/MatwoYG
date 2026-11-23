@@ -1,0 +1,18 @@
+{
+  "task": "实现 verify-change 的汇总纯函数 `f(entries)`：把「通过外部真值的改动」账本汇总成一份可 diff 的读数。\n\n## 导出与形状\n只导出一个函数 `export function f(entries)`，返回对象，键顺序必须是 `total, families, lastAt`：\n```\n{ total: { changes: <int>, cases: <int> },\n  families: { <ext>: { changes: <int>, cases: <int> } },\n  lastAt: <string|null> }\n```\n\n## 逐条规则（这就是全部，不要自己发挥）\n1. `entries` 不是数组（含 null / undefined / 字符串 / 数字）→ 按空数组处理，**不许抛错**。\n2. 一条「有效记录」必须同时满足：是对象、`task` 是非空字符串、`cases` 是**整数**且 `>= 1`。其余一律**整条跳过**（包括 cases=0、cases=-1、cases=2.5、cases=\"14\"、task 为空串）。\n3. `total.changes` = 有效记录的条数；`total.cases` = 所有有效记录 `cases` 之和。\n4. `families` 按 `ext` 分组（`ext` 缺失或不是非空字符串 → 归到 `\"unknown\"`），每组也统计 `changes` 与 `cases`，口径同上。\n5. `families` 的键必须按**字典序**排列（不是插入序）。\n6. `lastAt` = 所有有效记录里 `at` 的最大值；`at` 缺失、不是字符串、或 `trim()` 后为空 → 该条不参与比较；一条都没有 → `null`。比较用字符串比较（ISO 时间天然可比）。\n7. **不许修改入参**（不要 sort 原数组、不要往 entry 上写字段）。\n8. 除了 `total/changes/cases/families/lastAt` 之外不要加字段；不要抛异常。\n\n## 可见样例（隐藏用例更多，别为样例硬编码）\n- `f([])` → `{total:{changes:0,cases:0},families:{},lastAt:null}`\n- `f([{task:'t1',ext:'undici',cases:14,at:'2026-11-23T01:00:00Z'}])` → `{total:{changes:1,cases:14},families:{undici:{changes:1,cases:14}},lastAt:'2026-11-23T01:00:00Z'}`\n- 同一 ext 两条 14 与 6 → `{total:{changes:2,cases:20},families:{undici:{changes:2,cases:20}},lastAt:<较大 at>}`\n- 两个 ext `zeta`(3) 与 `alpha`(5) → `families` 键顺序是 `alpha` 在前\n- `{task:'',ext:'e',cases:3}` → 整条跳过\n- `{task:'t',ext:'e',cases:2.5}` → 整条跳过\n- `{task:'t',cases:2,at:'a'}` → 归 `unknown` 族\n- `[{task:'t1',ext:'e',cases:1,at:''},{task:'t2',ext:'e',cases:2,at:'   '}]` → `lastAt: null`\n\n## 为什么要它\n中间适配层的配比与择优都要读「真值产出」这个单位，而现在世界里的账本只有 token 与墙钟。这个函数是 `verified change` 的唯一口径：分母只算核得动的，脏数据宁可少记也不许乱记 —— 所以规则 2 那么啰嗦。",
+  "__dir": "D:/ai project/ai team work/dispatch/mines/verified-change",
+  "judge": {
+    "cmd": "node judge.mjs {file}",
+    "file": "lib/verified-change.mjs",
+    "cases": 16,
+    "timeoutMs": 120000
+  },
+  "baseline": 16,
+  "seed": "// 种子：只有名字，没有行为。让判官全绿就是这一题的全部要求。\nexport function f() {\n  return undefined;\n}\n",
+  "mutation": "rewrite",
+  "source": {
+    "repo": "ai team work",
+    "unit": "lib/verified-change.mjs",
+    "tests": ["dispatch/mines/verified-change/judge.mjs"]
+  }
+}

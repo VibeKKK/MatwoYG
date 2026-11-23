@@ -1,0 +1,18 @@
+{
+  "task": "实现 HTTP 日期解析函数 `parseHttpDate(str)`（CommonJS 模块，`module.exports = { parseHttpDate }`），把三种合法的 HTTP 日期格式解析成 `Date`，非法输入返回 `undefined`。\n\n## 导出与形状\n文件内容必须是 CommonJS：`module.exports = { parseHttpDate }`。\n函数签名 `function parseHttpDate (date)`，参数是字符串，返回值是 `Date` 实例或 `undefined`。\n\n## 三种必须支持的格式（RFC 9110 与历史兼容）\n1. **IMF-fixdate**：`Sun, 06 Nov 1994 08:49:37 GMT`\n   - 星期与日期之间是**逗号 + 一个空格**；各段之间是**单个空格**；必须以 ` GMT` 结尾\n2. **RFC850 / RFC 1036**：`Sunday, 06-Nov-94 08:49:37 GMT`\n   - 完整星期的英文全称、日期与月之间是 `-`、两位年份、同样以 ` GMT` 结尾\n3. **asctime()**：`Sun Nov  6 08:49:37 1994`\n   - 星期三字母 + 月三字母 + **日期可能是一位或两位、一位时前面补空格对齐**；没有时区后缀\n\n## 逐条规则（全部，不要自己发挥）\n1. 三种格式都接受英文月份缩写 `Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec` 与三字母星期 `Sun Mon Tue Wed Thu Fri Sat`；RFC850 还接受星期全称 `Sunday … Saturday`（大小写敏感，按标准就是首字母大写）。\n2. **空白必须精确**：除 asctime 的「日期前补空格」外，出现制表符 `\\t`、多余空格、缺空格——一律返回 `undefined`。\n3. **分隔符必须精确**：IMF-fixdate 与 RFC850 用空格分段、RFC850 日期内用 `-`；用 `.` 或 `/` 当日期分隔符 → `undefined`。\n4. **时区**：IMF-fixdate 与 RFC850 必须以 `GMT` 结尾（`UTC`、`+0000` 或不写 → `undefined`）。asctime 不带时区。\n5. **两位年份**（RFC850）：`00–69` → `2000–2069`，`70–99` → `1970–1999`（POSIX 惯例）。\n6. **两位年份的另一种写法**（asctime/IMF 不受影响）：只对 RFC850 生效。\n7. 返回的 `Date` 必须是 **UTC** 语义：月份、日期、时分秒按原样进 `Date.UTC(...)`，不受本机时区影响。\n8. 参数不是字符串、或空串、或整体匹配不上三种格式 → 返回 `undefined`（**不许抛异常**）。\n9. 星期与日期不一致（例如写着 `Mon, 06 Nov 1994` 而 1994-11-06 是周日）→ 按**标准宽容**处理：以日期数字为准，不因星期错而报错（undici 的用例就是这么要求的）。\n10. 不许读取环境变量、不许联网、不许依赖第三方包；只用标准库。\n\n## 可见样例\n- `parseHttpDate('Sun, 06 Nov 1994 08:49:37 GMT')` → `new Date(Date.UTC(1994, 10, 6, 8, 49, 37))`\n- `parseHttpDate('Sunday, 06-Nov-94 08:49:37 GMT')` → `new Date(Date.UTC(1994, 10, 6, 8, 49, 37))`\n- `parseHttpDate('Sun Nov  6 08:49:37 1994')` → `new Date(Date.UTC(1994, 10, 6, 8, 49, 37))`\n- `parseHttpDate('Wed,\\t11 Dec 2024 23:20:57 GMT')` → `undefined`（制表符非法）\n- `parseHttpDate('Wed, 11 Dec 2024 23.20:57 GMT')` → `undefined`（分隔符非法）\n- `parseHttpDate('Sun, 06 Nov 1994 08:49:37 UTC')` → `undefined`（必须是 GMT）\n- `parseHttpDate('')` → `undefined`\n\n## 为什么它值得当题\n这是判官完全外部的题：测试文件来自 undici（作者不是我们），6 个用例几乎全是「非法输入必须返回 undefined」的严格边界 —— 最容易骗过自己的地方就是「看起来解析成功了」。所以「跑通」不是目的，「边界全部守住」才是。",
+  "__dir": "D:/ai project/ai team work/quarry/work/undici-date",
+  "judge": {
+    "cmd": "node judge.mjs {file}",
+    "file": "lib/util/date.js",
+    "cases": 6,
+    "timeoutMs": 120000
+  },
+  "baseline": 6,
+  "seed": "'use strict'\n\n// 种子：只有名字，没有行为。让判官全绿就是这一题的全部要求。\nfunction parseHttpDate (date) {\n  return undefined\n}\n\nmodule.exports = { parseHttpDate }\n",
+  "mutation": "rewrite",
+  "source": {
+    "repo": "undici",
+    "unit": "lib/util/date.js",
+    "tests": ["test/utils/date.js"]
+  }
+}

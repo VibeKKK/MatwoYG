@@ -1,0 +1,12 @@
+{
+  "task": "parse-http-date",
+  "unit": "lib/util/date.js",
+  "judgeCmd": "node judge.mjs {file}",
+  "judgeDir": "D:/ai project/ai team work/quarry/work/undici-date",
+  "judgeSelfcheck": { "ref": 1, "stub": 0 },
+  "timeoutMs": 120000,
+  "artifacts": [
+    { "who": "owta-evolve-g1", "file": "D:/ai project/ai team work/dispatch/cand-owta-parse-http-date.mjs", "wallMs": 30600, "tokens": 7400 },
+    { "who": "atwo-single-shot", "file": "D:/ai project/ai team work/dispatch/cand-atwo-parse-http-date.js", "wallMs": 4433, "tokens": 1236 }
+  ]
+}

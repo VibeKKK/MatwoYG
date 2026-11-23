@@ -1,0 +1,71 @@
+{
+  "contract": "atwo-candidates/1",
+  "task": "parse-http-date",
+  "unit": "lib/util/date.js",
+  "judgeSelfcheck": {
+    "ref": 1,
+    "stub": 0
+  },
+  "candidates": [
+    {
+      "who": "owta-evolve-g1",
+      "file": "D:\\ai project\\ai team work\\dispatch\\cand-owta-parse-http-date.mjs",
+      "unit": "lib/util/date.js",
+      "mech": {
+        "compile": true,
+        "test": true,
+        "ext": true
+      },
+      "tri": {
+        "value": 1,
+        "confidence": 1
+      },
+      "meter": {
+        "verified": 6,
+        "wallMs": 30600,
+        "tokens": 7400,
+        "bytes": 2677,
+        "deps": 0
+      },
+      "attest": {
+        "hash": "631fe9ff02c2098a8a4bb3a636996f2bb84fd0bedc6fa94b46402eee8a7a5565",
+        "ok": true
+      },
+      "judge": {
+        "passed": 6,
+        "total": 6,
+        "fail": []
+      }
+    },
+    {
+      "who": "atwo-single-shot",
+      "file": "D:\\ai project\\ai team work\\dispatch\\cand-atwo-parse-http-date.js",
+      "unit": "lib/util/date.js",
+      "mech": {
+        "compile": true,
+        "test": true,
+        "ext": true
+      },
+      "tri": {
+        "value": 1,
+        "confidence": 1
+      },
+      "meter": {
+        "verified": 6,
+        "wallMs": 4433,
+        "tokens": 1236,
+        "bytes": 3304,
+        "deps": 0
+      },
+      "attest": {
+        "hash": "2721618eda665cad688b319d6bac0ba769cd045d03072dc7a0f66cbb315b7df1",
+        "ok": true
+      },
+      "judge": {
+        "passed": 6,
+        "total": 6,
+        "fail": []
+      }
+    }
+  ]
+}
