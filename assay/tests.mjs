@@ -18,8 +18,30 @@ const ANCHOR_RE = new RegExp(
 );
 
 const VAGUE_RE = /(可能|也许|大概|不确定|理解有偏差|需要进一步|视情况|有待)/;
+// 「契约样板当答案」：2026-11-24 真跑抓到的 —— ollama 8B 把 buildChildPrompt 里的
+// <结论，一到三行…> / <如果这轮我错了…> 连同我举的例子 lib/fanout.mjs:141 原样抄回来，交了 18 个字。
+// 更糟：它含「文件:行号」，于是 fileAnchor 反而给它放行 —— 给正例等于给了标准答案。
+// 判据必须能认出「这是我写的字」。
+const ECHO_MARKS = ['<结论', '<你是从哪个文件', '<如果这轮我错了', '<如果我错了', '该写的样子', '别抄上面', '照这个形状写', '能给数字就给数字', '严格照抄标签', '父会话按标签解析'];
+// 严格锚：只要「文件:行号」。2026-11-24 加 —— 60 批真产物的可核率只有 5.6%（197 路里 186 路
+// 没有一条断言能被机械核对），根因是 ANCHOR_RE 把「两位以上数字」也算锚，于是「第 89 个字符」
+// 「0.63 倍」都能过，可它们拿什么去核？真正的可核锚只有一种：某个文件的某一行的原文。
+// 但这条判据不能对所有人开：owta 判的是世界里发生的事（why），本来就没有文件行号。
+// 所以用 ctx.wantFileAnchor 显式打开，缺省关 —— 不开就不罚，别把没求过的东西判死。
+const FILE_LINE_RE = /[A-Za-z0-9_\-./]+\.(?:mjs|js|json|md|txt|py|ps1|html|yml|yaml)(?::\d{1,6}|#L\d{1,6})/;
 
 export const TESTS = [
+  {
+    name: 'echoPrompt',
+    level: 'fail',
+    run(c) {
+      const all = [c.answer, c.evidence, c.falsify].map((x) => String(x || '')).join('\n');
+      if (!all.trim()) return null;
+      const hit = ECHO_MARKS.filter((m) => all.includes(m));
+      if (!hit.length) return null;
+      return '交回来的是格式样板，不是答案（原样抄了「' + hit[0] + '」这类占位符）—— 这一路等于没答'; 
+    },
+  },
   {
     name: 'empty',
     level: 'fail',
@@ -61,6 +83,17 @@ export const TESTS = [
       if (ANCHOR_RE.test(f)) return null;
       // 这就是真跑里 8B 交上来的那种：把定义反过来说一遍，没有任何可查的东西。
       return '反证里没有任何可核的锚（文件行号 / 数字 / 命令）—— 说了等于没说';
+    },
+  },
+  {
+    name: 'fileAnchor',
+    level: 'fail',
+    run(c, ctx) {
+      if (!ctx || ctx.wantFileAnchor !== true) return null;
+      const f = String(c.falsify || '').trim();
+      if (!f) return null; // 没给反证归 falsify 那条管
+      if (FILE_LINE_RE.test(f)) return null;
+      return '反证里没有一条「文件:行号」—— 我核不了它错在哪，这条反证等于没写；改成「某某文件第几行如果其实是…那我就错了」';
     },
   },
   {
