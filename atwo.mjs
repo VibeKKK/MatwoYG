@@ -13,8 +13,11 @@ import { spawn, spawnSync } from 'node:child_process';
 import { attestFiles, auditAttestations, formatAudit, appendAttestation, readAttestations } from './lib/accept-attest.mjs';
 import { signinAll, formatSignin } from './signin/index.mjs';
 import { auditBatch, formatRealBatch } from './lib/real-batch.mjs';
-import { run as runDispatch, formatDispatch, tablePath as dispatchTablePath } from './lib/dispatch-cli.mjs';
+import { run as runDispatch, formatDispatch, tablePath as dispatchTablePath, pickRun, formatPick } from './lib/dispatch-cli.mjs';
+import * as COUNCIL from './lib/council-cli.mjs';
 import * as VMJUDGE from './vm/judge.mjs';
+import * as MEASURE from './lib/measure.mjs';
+import * as VERIFIED from './lib/verified-log.mjs';
 import fs from 'node:fs';
 import { discoverVotes as discoverReviewVotes } from './lib/review-feed.mjs';
 import { parseLines, progressLine, classifyLine, decideAbort, summarizeRun } from './lib/supervise.mjs';
@@ -1953,13 +1956,97 @@ const cmdRealBatch = (args = [], RESULT = { data: {} }) => {
 // dispatch：中间适配层 —— 只算配比，不执行配比。
 // 依据只吃 external/measured 的观测；self 自报的一律不进权重。
 // 今天的外部真值是 0，所以它会自己报降级 —— 那不是故障，那是当前真实状态。
-const cmdDispatch = (args = [], RESULT = { data: {} }) => {
+const cmdDispatch = async (args = [], RESULT = { data: {} }) => {
   const opt = (name) => {
     const i = args.indexOf(name);
     if (i < 0) return null;
     const v = args[i + 1];
     return v && !v.startsWith('--') ? v : null;
   };
+  // 选择与整合：给了候选集就只跑择优（输入是已结算的扇区读数，不再去盘上采观测）。
+  // 议事：多 agent 独立提「跨工具配对」，只产出配对，不改配比 —— 采纳的对要交回 dispatch 重算才会进权重。
+  if (args.includes('--council')) {
+    const parts = Number(opt('--parts') || 3);
+    const cand = { owtaRoot: opt('--owta-root') || process.env.OWTA_ROOT || '', parts, lane: opt('--lane') || 'ollama', limit: Number(opt('--limit') || 6), worlds: Number(opt('--worlds') || 4) };
+    let r = null;
+    try { r = await COUNCIL.run(process.cwd(), cand); }
+    catch (e) { RESULT.error = '议事失败：' + (e && e.message); return EXIT.internal; }
+    RESULT.data.council = r;
+    if (!JSON_MODE) process.stdout.write(COUNCIL.formatCouncil(r) + String.fromCharCode(10));
+    if (r && r.ok === false) { RESULT.error = r.reason; return EXIT.precondition; }
+    return EXIT.ok;
+    return;
+  }
+  // 采集：给了 spec 就先跑判官量一遍，落成候选集再走择优 —— 手写候选集到此为止。
+  // 顺序不能反：先采后判。判官自检（ref/stub）也从 spec 里带过来，缺了就没有否决权。
+  const specFile = opt('--measure');
+  if (specFile) {
+    let measured = null;
+    try {
+      measured = MEASURE.measureCandidates(JSON.parse(fs.readFileSync(specFile, 'utf8')));
+    } catch (e) {
+      RESULT.error = '测量失败：' + (e && e.message);
+      process.stdout.write(RESULT.error + String.fromCharCode(10));
+      return EXIT.precondition;
+    }
+    const out = opt('--out') || path.join(HERE, 'dispatch', 'candidates-auto-' + (measured.task || 'task') + '.json');
+    try {
+      fs.mkdirSync(path.dirname(out), { recursive: true });
+      fs.writeFileSync(out, JSON.stringify(measured, null, 2) + String.fromCharCode(10));
+    } catch (e) {
+      RESULT.error = '候选集写不下去：' + (e && e.message);
+      return EXIT.precondition;
+    }
+    RESULT.data.measure = { out, task: measured.task, candidates: measured.candidates.length };
+    if (!JSON_MODE) process.stdout.write(MEASURE.formatMeasure(measured) + String.fromCharCode(10));
+    let p;
+    try {
+      p = pickRun({ file: out, judgeSelfcheck: measured.judgeSelfcheck || undefined, compose: !args.includes('--no-compose') });
+    } catch (e) {
+      RESULT.error = '择优算不了：' + (e && e.message);
+      process.stdout.write(RESULT.error + String.fromCharCode(10));
+      return EXIT.precondition;
+    }
+    RESULT.data.pick = p;
+    if (!JSON_MODE) {
+      process.stdout.write(formatPick(p) + String.fromCharCode(10));
+      for (const c of p.compose || []) process.stdout.write('  ⟲ 整合：' + (c.accepted ? c.mode + ' · ' + c.reason : '拒绝 · ' + c.reason) + String.fromCharCode(10));
+    }
+    // 真值账：只有「真过了外部真值、且不是参考实现自己」的那条才落账。
+    // 不落账不等于失败 —— 择优本身已经给了结论，账本只负责把收益记成可加的数。
+    try {
+      const rec = VERIFIED.recordFromPick(p, { task: measured.task });
+      RESULT.data.verified = rec || null;
+      if (!JSON_MODE) {
+        process.stdout.write((rec
+          ? '  ⊕ 记一条真值改动：' + rec.task + ' · ' + rec.who + ' · ' + rec.cases + ' 条断言'
+          : '  · 不记真值账（赢家没满分，或赢的是参考实现自己）') + String.fromCharCode(10));
+        process.stdout.write(VERIFIED.formatVerified(VERIFIED.summarizeVerified()) + String.fromCharCode(10));
+      }
+    } catch (e) {
+      // 记账失败不该把一次成功的测量判成失败 —— 但要留痕。
+      RESULT.data.verifiedError = String(e && e.message);
+      if (!JSON_MODE) process.stdout.write('  ! 真值账没记成：' + RESULT.data.verifiedError + String.fromCharCode(10));
+    }
+    return EXIT.ok;
+  }
+  const candFile = opt('--candidates');
+  if (candFile) {
+    let p;
+    try {
+      p = pickRun({ file: candFile, judgeSelfcheck: opt('--judge-selfcheck') ? JSON.parse(opt('--judge-selfcheck')) : undefined, compose: !args.includes('--no-compose') });
+    } catch (e) {
+      RESULT.error = '择优算不了：' + (e && e.message);
+      process.stdout.write(RESULT.error + String.fromCharCode(10));
+      return EXIT.precondition;
+    }
+    RESULT.data.pick = p;
+    if (!JSON_MODE) {
+      process.stdout.write(formatPick(p) + String.fromCharCode(10));
+      for (const c of p.compose || []) process.stdout.write('  ⟲ 整合：' + (c.accepted ? c.mode + ' · ' + c.reason : '拒绝 · ' + c.reason) + String.fromCharCode(10));
+    }
+    return EXIT.ok;
+  }
   let r;
   try {
     r = runDispatch(HERE, { judge: VMJUDGE.judge, cut: VMJUDGE.CUT, owtaRoot: opt('--owta-root') });
