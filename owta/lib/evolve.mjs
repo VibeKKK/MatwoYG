@@ -455,8 +455,12 @@ export async function evolve(opts) {
   const roster = [];
   const rounds = [];
   let bestEver = { score: -1 };
+  // 变异期的 token 发生在 round 已 push 之后 —— 记到 carry，下一代 push 时补上。
+  // 否则 genTokens 一代一清零，所有 round.tokens 恒为 0（2026-11-24 实测踩到）。
+  let carryTokens = 0;
 
   for (let g = 0; g < gens; g += 1) {
+    let genTokens = 0;   // 这一代的真实 token，跟着 round 一起存档
     // 1) 判分（世界跑真命令，不是打分）
     for (const ind of colony) {
       const r = scoreOf(root, demand, ind.text, ind.id + '-g' + g);
@@ -517,7 +521,7 @@ export async function evolve(opts) {
     rounds.push({
       gen: g, best: best.score, mean: Math.round((scores.reduce((s, n) => s + n, 0) / scores.length) * 1000) / 1000,
       median: median(scores), worst: Math.min(...scores),
-      diverge: dv, regime,
+      diverge: dv, regime, tokens: carryTokens,
       survivors: colony.filter((x) => x.score >= median(scores)).map((x) => x.id),
     });
     if (o.onRound) o.onRound(rounds[rounds.length - 1], colony);
@@ -624,13 +628,18 @@ export async function evolve(opts) {
         }
       }
       // 成本账：活着是有代价的。记下来，「进化很贵」才是一个数，不只是一句感觉。
-      try { COST.recordCost(root, { gen: g, agent: parent.id, lane: o.lane || (demand && demand.lane) || 'unknown', ms: Date.now() - tMut, tokens: 0 }); } catch { /* 记账失败不该让一整代白跑 */ }
+      // 本次变异的 token：由调用方通过 o.takeTokens() 交给这里。
+      // 原来写死 tokens: 0，等于把「进化很贵」这件事从账上抹掉（实测 365 次调用全是 0）。
+      const usedTokens = typeof o.takeTokens === 'function' ? Number(o.takeTokens()) || 0 : 0;
+      genTokens += usedTokens;
+      try { COST.recordCost(root, { gen: g, agent: parent.id, lane: o.lane || (demand && demand.lane) || 'unknown', ms: Date.now() - tMut, tokens: usedTokens }); } catch { /* 记账失败不该让一整代白跑 */ }
       next.push({
         id: 'g' + (g + 1) + 'p' + i, gen: g + 1, parent: parent.id, genes: parent.genes,
         text: childText, mutated, tried,
       });
     }
     colony = next;
+    carryTokens = genTokens;
   }
 
   // 写史：不是总结，是把 roster 里真跑出来的东西编成可读的叙述。失败者也在里面。
@@ -647,6 +656,8 @@ export async function evolve(opts) {
 
   const last = rounds[rounds.length - 1];
   const first = rounds[0];
+  // 整轮真实 token 合计：候选集/配比要用它，「进化贵不贵」才有数。
+  const tokenTotal = rounds.reduce((a, r) => a + (Number(r.tokens) || 0), 0) + carryTokens;
   return {
     ok: true,
     gens: rounds.length, pop,
@@ -661,6 +672,7 @@ export async function evolve(opts) {
     beatDemand: last.best >= demand.baseline,
     bestEver: { score: bestEver.score, gen: bestEver.gen, id: bestEver.id, file: bestEver.file, text: bestEver.text },
     rounds, lineageFile,
+    tokens: tokenTotal,
     // 变异的账面：探针要它，因为「分数不动」有两种完全不同的原因 ——
     // 改上了但没用（到顶），和根本没改上（算子没接上）。只看分数分不开。
     mutation: {

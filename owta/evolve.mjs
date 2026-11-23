@@ -27,6 +27,12 @@ function argOf(argv, name, dflt) {
 }
 
 const argv = process.argv.slice(2);
+// --json 时 stdout 只留机器可读的那一份；人看的进度改走 stderr。
+// 否则 JSON.parse(stdout) 会被「[代 0] 最好…」这行直接炸掉（实测）。
+if (argv.includes('--json')) {
+  const logToStderr = (...a) => process.stderr.write(a.map(String).join(' ') + String.fromCharCode(10));
+  console.log = logToStderr;
+}
 const demandPath = argOf(argv, 'demand', path.join(HERE, 'demo', 'demand.json'));
 const gens = Number(argOf(argv, 'gens', 5));
 const pop = Number(argOf(argv, 'pop', 4));
@@ -74,6 +80,7 @@ const realGens = probe ? (gensGiven ? gens : 2) : gens;
 const realPop = probe ? (popGiven ? pop : 2) : pop;
 
 const t0 = Date.now();
+let pendingTokens = 0;
 const res = await evolve({
   root: ROOT,
   // 记账要用真通道名：不传的话 cost.jsonl 里全是 unknown，按赛道算钱就成了空话。
@@ -86,6 +93,8 @@ const res = await evolve({
   // --no-bank：显式关经验库（融合实验的 off 臂用）。原先只有探针能关，
   // 但报错文案里写着「请带 --no-bank 重跑」—— 说了却没人解析，等于骗人。
   useBank: probe || argv.includes('--no-bank') ? false : true,
+  // 记账只在 evolve 内部做，token 从这儿递过去：一次 mutate 可能含多次调用，取完清零。
+  takeTokens: () => { const n = pendingTokens; pendingTokens = 0; return n; },
   mutate: async (parentText, feedback, genes, _i, tried) => {
     const prompt = buildMutatePrompt(demand, parentText, feedback, genes, tried);
     // 调试用：把真正发给模型的那段存下来。不然「通没通」只能靠猜，
@@ -97,6 +106,8 @@ const res = await evolve({
       } catch { /* 调试写盘失败不影响进化 */ }
     }
     const r = await ask(prompt, { maxTurns: 6 });
+    // usage{in,out} 一直没被取，代价就成了 0（实测 365 次调用全记 0 tokens）。
+    if (r && r.usage) pendingTokens += (Number(r.usage.in) || 0) + (Number(r.usage.out) || 0);
     // 通道返回的是 {ok, addedText, err} 对象。直接 String() 会得到 '[object Object]'，
     // 然后被当成源码写盘、判 0 分，看起来像「进化失败」其实是我们没取对字段（2026-11-19 踩）。
     if (!r) throw new Error('通道没返回任何东西');
@@ -174,7 +185,9 @@ if (candOut || argv.includes('--json')) {
   if (res.bestEver && res.bestEver.text) {
     const c = candidateFromBest({ best: res.bestEver, cases, unit, wallMs: secs * 1000, tokens: res.tokens });
     // 产物落盘：不在 .arena 里留一份「会过期的最好产物」，直接落到候选集旁边。
-    const stem = candOut ? candOut.replace(/\.[^.]+$/, '') : path.join(ROOT, '.arena', 'cand-owta-' + task);
+    // task 是给人读的一句话，不能直接当文件名（实测：路径里塞进整个中文 prompt，mkdir 报 ENOENT）。
+    const slug = String(task).replace(/[^\w\u4e00-\u9fa5-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'mine';
+    const stem = candOut ? candOut.replace(/\.[^.]+$/, '') : path.join(ROOT, '.arena', 'cand-owta-' + slug);
     c.file = stem + '.mjs';
     fs.mkdirSync(path.dirname(c.file), { recursive: true });
     fs.writeFileSync(c.file, res.bestEver.text, 'utf8');
@@ -192,8 +205,43 @@ if (candOut || argv.includes('--json')) {
     candidates: cands,
   };
   if (candOut) writeCandidateSet({ file: candOut, task, unit, judgeSelfcheck: doc.judgeSelfcheck, candidates: cands });
+
+  // --- 真值登记：只有「满分 + 有外部指纹」才进证词链，且只有带 pin 才敢标 external ---
+  const best = cands[0];
+  if (best && best.judge && best.judge.total > 0 && best.judge.passed >= best.judge.total) {
+    try {
+      const W = await import('../lib/witness.mjs');
+      const mgRoot = path.join(HERE, '..');           // atwo 侧仓根：证词链跟着仓库走
+      const pin = argOf(argv, 'pin', '');
+      const v = W.verify(mgRoot);
+      if (!v.ok) {
+        console.log('证词链是断的（第 ' + v.brokenAt + ' 条：' + v.why + '）—— 不写，先修链');
+      } else {
+        const ev = W.append(mgRoot, {
+          by: pin ? 'external' : 'ai',
+          t: 'owta.mine.verified',
+          v: {
+            key: 'mine:' + task,
+            task,
+            unit,
+            cases: best.judge.passed,
+            total: best.judge.total,
+            judge: String((demand.judge && demand.judge.cmd) || ''),
+            artifact: best.attest.hash,
+            lane: lane,
+            pin: pin || null,
+          },
+        });
+        console.log('证词链 +1（seq ' + ev.seq + ' · by ' + ev.by + '）' + (pin ? ' ← 带外部指纹' : ' ← 没有 --pin，只能记成 ai，不算真值'));
+      }
+    } catch (e) {
+      // 登记失败不许掀翻整轮：进化本身已经跑完了。
+      console.log('证词链没写成：' + String(e && e.message ? e.message : e));
+    }
+  }
   if (argv.includes('--json')) {
-    console.log(JSON.stringify({ ...doc, lineage: res.lineageFile, gens: res.gens, ascend: res.ascend, beat: res.beatDemand }, null, 2));
+    // 走真 stdout：上面把 console.log 改到了 stderr，机器读的那一份不能跟着走错。
+    process.stdout.write(JSON.stringify({ ...doc, lineage: res.lineageFile, gens: res.gens, ascend: res.ascend, beat: res.beatDemand, tokens: res.tokens }, null, 2) + String.fromCharCode(10));
   } else if (candOut) {
     console.log('候选集 ' + candOut + '（' + cands.length + ' 份 · 可直接喂 atwo dispatch --candidates）');
   }
