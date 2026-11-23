@@ -1,0 +1,13 @@
+{
+  "task": "undici-timers",
+  "unit": "lib/util/timers.js",
+  "judgeCmd": "node judge.mjs {file}",
+  "judgeDir": "D:/ai project/ai team work/quarry/work/undici-timersA",
+  "judgeSelfcheck": { "ref": 1, "stub": 0.143 },
+  "timeoutMs": 180000,
+  "artifacts": [
+    { "who": "ground-ref", "file": "D:/ai project/ai team work/quarry/work/undici-timersA/__ref.js", "wallMs": 900, "tokens": 0 },
+    { "who": "owta-gen3", "file": "D:/ai project/ai team work/owta/.arena/history/gen-3/g3p1.mjs", "wallMs": 4200, "tokens": 9000 },
+    { "who": "seed-stub", "file": "D:/ai project/ai team work/quarry/work/undici-timersA/seed.mjs", "wallMs": 300, "tokens": 0 }
+  ]
+}

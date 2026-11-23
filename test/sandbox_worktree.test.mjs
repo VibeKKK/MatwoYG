@@ -36,8 +36,11 @@ test('cleanup 之后临时目录与 worktree 记录都不留', () => {
   const dir = sh.dir;
   sh.cleanup();
   assert.equal(fs.existsSync(dir), false, '临时目录没删掉');
+  // 判据是「我刚建的这一条没了」，不是「世上没有 atwo-wt- 前缀」。
+  // 共享工作区里别人的、以及历史遗留的 worktree 会让前缀匹配永远红 —— 那不是这个测试要证的事。
   const list = git(['worktree', 'list', '--porcelain'], cwd).stdout || '';
-  assert.equal(list.includes('atwo-wt-'), false, 'git worktree list 里还有残留');
+  const base = path.basename(dir);
+  assert.equal(list.includes(base), false, 'git worktree list 里还有本次这条：' + base);
 });
 
 test('非 git 仓库退回 cpSync，行为与以前一致（且标明来源）', () => {

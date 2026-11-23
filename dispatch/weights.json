@@ -1,0 +1,27 @@
+{
+  "contract": "atwo-dispatch/1",
+  "version": 1,
+  "updatedAt": "2026-11-23",
+  "note": "配比表：人可 diff、可否决。中间层只读不改 —— 改这里要留下理由，因为这是唯一决定「信谁多一点」的地方。",
+  "whyEvenNow": "当前全族等权，不是保守，是没有依据：Ground 的外部真值仍是 0，能进权重的观测一对都没有。表给等权，代码给降级标记，两者必须同时出现 —— 只给等权不报降级，就是把「不知道」伪装成「打平」。",
+  "policies": {
+    "onlyWeightNotMerge": "只加权，不合并。产出各自留在各自手里。",
+    "evidenceSources": ["external", "measured"],
+    "rejectedSources": ["self"],
+    "updateCadence": "族级、低频。按单次任务更新是在追噪音。",
+    "costBasis": "(墙钟 ms + token) / 通过外部真值的改动数",
+    "executes": false
+  },
+  "families": {},
+  "tiers": {
+    "lean": { "atwo": 0.8, "owta": 0.2 },
+    "tilt": { "atwo": 0.65, "owta": 0.35 },
+    "even": { "atwo": 0.5, "owta": 0.5 }
+  },
+  "killCriteria": {
+    "compareOn": "holdout（未参与标定的任务族）",
+    "policies": ["atwo-100", "owta-100", "dispatch"],
+    "minGain": 0.05,
+    "verdict": "不显著优于最好的固定策略 = 过度设计，砍掉"
+  }
+}

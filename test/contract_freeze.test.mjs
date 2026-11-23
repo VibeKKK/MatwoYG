@@ -31,7 +31,7 @@ const FROZEN = [
   'army', 'attest', 'batch', 'blind', 'board', 'check', 'cost', 'diff', 'doctor', 'done',
   'drain', 'edit', 'fanout', 'gate', 'go', 'health', 'hooks', 'judge', 'landed', 'mode', 'models',
   'new', 'patch', 'pitfall', 'pool', 'queue', 'raw', 'review', 'score', 'selfcheck',
-  'should', 'signin', 'realbatch', 'snapshot', 'spot', 'stage', 'state', 'stop', 'tail', 'tourney', 'triage', 'try',
+  'should', 'signin', 'realbatch', 'dispatch', 'snapshot', 'spot', 'stage', 'state', 'stop', 'tail', 'tourney', 'triage', 'try',
 ];
 
 const actual = Object.keys(VERBS).sort();

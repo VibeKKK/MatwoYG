@@ -13,6 +13,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { attestFiles, auditAttestations, formatAudit, appendAttestation, readAttestations } from './lib/accept-attest.mjs';
 import { signinAll, formatSignin } from './signin/index.mjs';
 import { auditBatch, formatRealBatch } from './lib/real-batch.mjs';
+import { run as runDispatch, formatDispatch, tablePath as dispatchTablePath } from './lib/dispatch-cli.mjs';
+import * as VMJUDGE from './vm/judge.mjs';
 import fs from 'node:fs';
 import { discoverVotes as discoverReviewVotes } from './lib/review-feed.mjs';
 import { parseLines, progressLine, classifyLine, decideAbort, summarizeRun } from './lib/supervise.mjs';
@@ -1948,7 +1950,34 @@ const cmdRealBatch = (args = [], RESULT = { data: {} }) => {
   return EXIT.ok;
 };
 
-const table = { doctor: cmdDoctor, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, raw: cmdRaw };
+// dispatch：中间适配层 —— 只算配比，不执行配比。
+// 依据只吃 external/measured 的观测；self 自报的一律不进权重。
+// 今天的外部真值是 0，所以它会自己报降级 —— 那不是故障，那是当前真实状态。
+const cmdDispatch = (args = [], RESULT = { data: {} }) => {
+  const opt = (name) => {
+    const i = args.indexOf(name);
+    if (i < 0) return null;
+    const v = args[i + 1];
+    return v && !v.startsWith('--') ? v : null;
+  };
+  let r;
+  try {
+    r = runDispatch(HERE, { judge: VMJUDGE.judge, cut: VMJUDGE.CUT, owtaRoot: opt('--owta-root') });
+  } catch (e) {
+    RESULT.error = '配比算不了：' + (e && e.message);
+    process.stdout.write(RESULT.error + String.fromCharCode(10));
+    return EXIT.precondition;
+  }
+  RESULT.data.dispatch = r;
+  if (!JSON_MODE) {
+    process.stdout.write(formatDispatch(r.allocate) + String.fromCharCode(10));
+    for (const g of r.gathered.gaps) process.stdout.write('  ! ' + g + String.fromCharCode(10));
+  }
+  // 依据不足不是错误：它是一份诚实的降级结论。退出 0，但 JSON 里 degraded 非空。
+  return EXIT.ok;
+};
+
+const table = { doctor: cmdDoctor, dispatch: cmdDispatch, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {

@@ -1,0 +1,122 @@
+{
+  "contract": "atwo-candidates/1",
+  "task": "undici-timers",
+  "unit": "lib/util/timers.js",
+  "judgeSelfcheck": {
+    "ref": 1,
+    "stub": 0.143
+  },
+  "candidates": [
+    {
+      "who": "ground-ref",
+      "file": "D:\\ai project\\ai team work\\quarry\\work\\undici-timersA\\__ref.js",
+      "unit": "lib/util/timers.js",
+      "mech": {
+        "compile": true,
+        "test": true,
+        "ext": true
+      },
+      "tri": {
+        "value": 1,
+        "confidence": 1
+      },
+      "meter": {
+        "verified": 14,
+        "wallMs": 900,
+        "tokens": 0,
+        "bytes": 12453,
+        "deps": 0
+      },
+      "attest": {
+        "hash": "f7d9e0f61226f0fbcc6d62f38a7156ab22f80c381f4b2994815c597f251050ab",
+        "ok": true
+      },
+      "judge": {
+        "passed": 14,
+        "total": 14,
+        "fail": []
+      }
+    },
+    {
+      "who": "owta-gen3",
+      "file": "D:\\ai project\\ai team work\\owta\\.arena\\history\\gen-3\\g3p1.mjs",
+      "unit": "lib/util/timers.js",
+      "mech": {
+        "compile": true,
+        "test": true,
+        "ext": false
+      },
+      "tri": {
+        "value": 0.42857142857142855,
+        "confidence": 1
+      },
+      "meter": {
+        "verified": 6,
+        "wallMs": 4200,
+        "tokens": 9000,
+        "bytes": 2895,
+        "deps": 0
+      },
+      "attest": {
+        "hash": "2f18fd9e56722663005485c530a67a043b69ecd878cad3aef0d54f9825546b3a",
+        "ok": true
+      },
+      "judge": {
+        "passed": 6,
+        "total": 14,
+        "fail": [
+          "setTimeout instantiates a FastTimer when delay is bigger than 1e3 ms",
+          "a FastTimer will get a _idleStart value after short time",
+          "a cleared FastTimer will reset the _idleStart value to -1",
+          "a FastTimer can be cleared",
+          "a cleared FastTimer can be refreshed",
+          "refresh correctly FastTimer with timeout > TICK_MS",
+          "a FastTimer will only increment by the defined TICK_MS value"
+        ]
+      }
+    },
+    {
+      "who": "seed-stub",
+      "file": "D:\\ai project\\ai team work\\quarry\\work\\undici-timersA\\seed.mjs",
+      "unit": "lib/util/timers.js",
+      "mech": {
+        "compile": true,
+        "test": true,
+        "ext": false
+      },
+      "tri": {
+        "value": 0.14285714285714285,
+        "confidence": 1
+      },
+      "meter": {
+        "verified": 2,
+        "wallMs": 300,
+        "tokens": 0,
+        "bytes": 572,
+        "deps": 0
+      },
+      "attest": {
+        "hash": "f51cf5fb0ddcd20655aab520de7c5e6e01f8e5c23c1ecb618833294ccd2e44ab",
+        "ok": true
+      },
+      "judge": {
+        "passed": 2,
+        "total": 14,
+        "fail": [
+          "setTimeout instantiates a native NodeJS.Timeout when delay is lower or equal 1e3 ms",
+          "setTimeout instantiates a FastTimer when delay is bigger than 1e3 ms",
+          "clearTimeout can clear a node native Timeout",
+          "a FastTimer will get a _idleStart value after short time",
+          "a cleared FastTimer will reset the _idleStart value to -1",
+          "a FastTimer can be cleared",
+          "a cleared FastTimer can be refreshed",
+          "refresh correctly with timeout < TICK_MS",
+          "refresh correctly with timeout > TICK_MS",
+          "refresh correctly FastTimer with timeout > TICK_MS",
+          "a FastTimer will only increment by the defined TICK_MS value",
+          "meet acceptable resolution time"
+        ]
+      }
+    }
+  ]
+}
