@@ -1656,7 +1656,8 @@ async function cmdBare() {
   console.log('下一步：');
   console.log('  atwo try            2 秒自检，看它真能干活（不花钱、不派活）');
   console.log('  atwo caps --json    全部动词 + 参数 + 代价，比你猜快');
-  console.log('  atwo doctor         详细诊断 + 每个缺的东西怎么补');
+  console.log('  atwo doctor         详细诊断 + 每个缺的东西怎么补（含「会悄悄失效的」那一节）');
+  console.log('  atwo fanout "…" --dry-run     先看它打算派几路、跑多久（不花钱、不写盘）');
   RESULT.data = { doctor: c };
   return EXIT.ok;
 }
