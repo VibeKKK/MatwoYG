@@ -12,8 +12,10 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { attestFiles, auditAttestations, formatAudit, appendAttestation, readAttestations } from './lib/accept-attest.mjs';
 import { signinAll, formatSignin } from './signin/index.mjs';
+import { checkDrifts, formatDrifts } from './lib/drift.mjs';
 import { auditBatch, formatRealBatch } from './lib/real-batch.mjs';
 import { run as runDispatch, formatDispatch, tablePath as dispatchTablePath, pickRun, formatPick } from './lib/dispatch-cli.mjs';
+import { engines as adapterEngines, sniff as adapterSniff, unify as adapterUnify, formatView as adapterFormatView, challengeAll as adapterChallengeAll, emit as adapterEmit, formatChallenge as adapterFormatChallenge, formatHandoff as adapterFormatHandoff } from './lib/adapter.mjs';
 import * as COUNCIL from './lib/council-cli.mjs';
 import * as VMJUDGE from './vm/judge.mjs';
 import * as MEASURE from './lib/measure.mjs';
@@ -1709,9 +1711,14 @@ async function cmdDoctor(args) {
     for (const [k, v] of fixes) console.log('  ' + k.padEnd(10) + v.fix + (v.path ? '（当前指向 ' + v.path + '，不存在）' : '（没有默认路径）'));
     console.log('');
   }
+  // 「会悄悄失效的」：签到 / 端口 / 产物堆。它们不会当场报错，只会让某天突然不能干活。
+  const drifts = await checkDrifts(HERE);
+  RESULT.data = { doctor: c, drift: drifts };
+  console.log('');
+  console.log(formatDrifts(drifts));
+  console.log('');
   console.log('建议：');
   for (const a of c.advice) console.log('  · ' + a);
-  RESULT.data = { doctor: c };
   return EXIT.ok;
 }
 
@@ -2133,6 +2140,69 @@ const cmdDispatch = async (args = [], RESULT = { data: {} }) => {
   }
   // 采集：给了 spec 就先跑判官量一遍，落成候选集再走择优 —— 手写候选集到此为止。
   // 顺序不能反：先采后判。判官自检（ref/stub）也从 spec 里带过来，缺了就没有否决权。
+  // 产物读取端：把一份已有产物收成统一形状（不判对错），或把两份并排（不合成总分）。
+  // 为什么不用分号分隔两目录：Git Bash 会把含 D:/ 的整串当路径重写 —— 命令行不该有自己的语法。
+  const ingestDir = opt('--ingest');
+  if (ingestDir) {
+    const forced = opt('--engine');
+    const ad = adapterEngines().get(forced || adapterSniff(ingestDir));
+    if (!ad) { RESULT.error = '认不出这是谁的产物（结构不像 atwo 批次也不像 owta 世界）：' + ingestDir; process.stdout.write(RESULT.error + String.fromCharCode(10)); return EXIT.precondition; }
+    const r = ad.ingest(ingestDir);
+    RESULT.data.ingest = r;
+    // 叛逆之剑：读进来之后立刻问一句「你凭什么这么说」。没证据就当场说，不等下游发现。
+    const c = adapterChallengeAll([r]);
+    RESULT.data.challenge = c;
+    if (!JSON_MODE) {
+      process.stdout.write('产物 · ' + r.engine + ' @ ' + r.where + String.fromCharCode(10));
+      process.stdout.write('  ' + (r.ok ? '成形' : '不齐') + ' · ' + r.n + ' 个单元 · 裁定' + (r.judged ? '有' : '无') + String.fromCharCode(10));
+      process.stdout.write('  可复现：' + (r.reproducible ? (r.reproducible.ok ? r.reproducible.how : '不能 —— ' + r.reproducible.how) : '未知') + String.fromCharCode(10));
+      if (r.cost) process.stdout.write('  代价：' + r.cost.currency + ' ' + (r.cost.amount == null ? (r.cost.note || '未结算') : r.cost.amount) + String.fromCharCode(10));
+      if (r.distribution) process.stdout.write('  分布：' + JSON.stringify(r.distribution.byAction || {}) + String.fromCharCode(10));
+      if (r.gaps && r.gaps.length) { process.stdout.write(String.fromCharCode(10)); process.stdout.write('缺口：' + String.fromCharCode(10)); for (const g of r.gaps) process.stdout.write('  · ' + g + String.fromCharCode(10)); }
+      process.stdout.write(String.fromCharCode(10));
+      process.stdout.write(adapterFormatChallenge(c) + String.fromCharCode(10));
+    }
+    if (c.refused) return EXIT.accept;
+    return r.ok ? EXIT.ok : EXIT.accept;
+  }
+  const viewSpec = opt('--view');
+  if (viewSpec) {
+    const dirs = [viewSpec, opt('--view2')].filter(Boolean).flatMap((x) => String(x).split(',').map((y) => y.trim())).filter(Boolean);
+    const got = [];
+    for (const d of dirs) {
+      const ad = adapterEngines().get(adapterSniff(d));
+      if (!ad) { RESULT.error = '跳过认不出的目录：' + d; continue; }
+      got.push(ad.ingest(d));
+    }
+    if (!got.length) { process.stdout.write((RESULT.error || '没有一个目录认得出来') + String.fromCharCode(10)); return EXIT.precondition; }
+    const v = adapterUnify(got);
+    RESULT.data.view = v;
+    if (!JSON_MODE) process.stdout.write(adapterFormatView(v) + String.fromCharCode(10));
+    // 叛逆之剑 + 出口：--challenge 只质问；--emit 把「选中哪一份 + 它凭什么 + 还缺什么」落成下游能吃的 json。
+    const wantChallenge = args.includes('--challenge');
+    const emitPath = opt('--emit');
+    if (wantChallenge || emitPath) {
+      const c = adapterChallengeAll(got);
+      RESULT.data.challenge = c;
+      if (emitPath) {
+        const h = adapterEmit(got);
+        try {
+          fs.mkdirSync(path.dirname(path.resolve(emitPath)), { recursive: true });
+          fs.writeFileSync(path.resolve(emitPath), JSON.stringify(h, null, 2) + String.fromCharCode(10));
+          RESULT.data.handoff = h;
+          if (!JSON_MODE) process.stdout.write(adapterFormatHandoff(h) + String.fromCharCode(10));
+        } catch (e) {
+          RESULT.error = '出口写不了：' + (e && e.message);
+          process.stdout.write(RESULT.error + String.fromCharCode(10));
+          return EXIT.internal;
+        }
+      }
+      if (wantChallenge && !JSON_MODE) process.stdout.write(adapterFormatChallenge(c) + String.fromCharCode(10));
+      if (c.refused) return EXIT.accept;
+      return got.every((r) => r.ok) ? EXIT.ok : EXIT.accept;
+    }
+    return got.every((r) => r.ok) ? EXIT.ok : EXIT.accept;
+  }
   const specFile = opt('--measure');
   if (specFile) {
     let measured = null;
