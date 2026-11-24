@@ -1,6 +1,11 @@
 // 降级模式的真跑断言：readOnly 必须是真不给写权限，而不是一句注释。
 // 这条测试的由来：2026-11-17 23:54 真跑降级，report.md 只有标题没正文 ——
 // 根因是 runPatch 把 opts.readOnly 传给了 handler 却没复制进 base，part 里根本没有它。
+// 授权门不在这条测试的射程内：它要验的是「降级真的不给写」「不改文件判 no-change」，
+// 而授权书 v2（allowWrite:false）会让真仓库上的 patch 一律停在 ask，两条断言就都变成测授权。
+// 授权门自己有 test/grants.test.mjs 与 test/grant_guard.test.mjs 在验，这里显式关掉。
+process.env.ATWO_GRANT = '0';
+
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { runPatch } from '../lib/writeback.mjs';

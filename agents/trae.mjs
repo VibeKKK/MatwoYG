@@ -560,6 +560,16 @@ export async function askTrae(prompt, opts = {}) {
   try {
     if (!await inputSelectorReady(c)) throw new Error('Trae Agent 面板没就绪');
 
+    // lane 写成 trae:<模型> 时在这里落到真实模型上（2026-11-24 加）。
+    // 必须放在 attach 之后、开新对话之前：setModel 自己会另开一条 CDP 连接点菜单，
+    // 与正在输入的状态并发会互相抢焦点；顺序严格串行才安全。
+    // 切不动不阻断 —— 钉错模型是「少一路异源」，钉不上就整轮失败是更坏的失败。
+    if (opts.model) {
+      const sm = await setModel(opts.model, { port: opts.port ?? PORT });
+      if (!sm.ok) console.error('[trae] 钉模型失败（继续用当前模型）：' + (sm.reason || ''));
+      else if (sm.from !== sm.to) console.error('[trae] 模型 ' + sm.from + ' → ' + sm.to);
+    }
+
     // 用量闭环（2026-11-15 加）：只挂监听不阻塞，这一轮结束再取。
     // 为什么走 CDP Network 而不是页面 hook：commercial/get_session_usage 是 Trae 内嵌模块发的，
     // 不经 window.fetch，注入 hook 里记录数永远是 0（实测过：hook 装好、对话正常、reqs 仍为 0）。

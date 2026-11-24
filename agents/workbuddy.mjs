@@ -115,8 +115,24 @@ export async function portOpen() {
   try { await httpJson('/json/version', 1500); return true; } catch { return false; }
 }
 
+// 多实例的关键：一个 user-data-dir = 一个独立登录态与一份缓存。
+// 不隔离时第二个实例会撞 Electron 单例锁，直接跳回第一个窗口 —— 表现成「多开无效」。
+const PROFILE = process.env.WB_PROFILE || '';
+
 function killAll() {
   try {
+    if (PROFILE) {
+      // 有独立 profile 时只杀占用本端口的那个进程：kill /IM 会把这台机器上别的人正开着的窗口一起带走。
+      const out = require('node:child_process').execSync('netstat -ano -p TCP', { windowsHide: true }).toString();
+      const pids = new Set();
+      for (const line of out.split(/\r?\n/)) {
+        if (!line.includes(':' + PORT + ' ')) continue;
+        const m = line.trim().match(/LISTENING\s+(\d+)/);
+        if (m) pids.add(m[1]);
+      }
+      for (const pid of pids) spawn('taskkill', ['/F', '/PID', pid], { windowsHide: true, stdio: 'ignore' });
+      return;
+    }
     spawn('taskkill', ['/F', '/IM', 'WorkBuddy.exe'], { windowsHide: true, stdio: 'ignore' });
   } catch { /* ignore */ }
 }
@@ -130,7 +146,8 @@ export async function ensureWorkbuddy({ waitMs = 90000, allowRestart = process.e
     killAll();
     await sleep(3000);
   }
-  const p = spawn(EXE, [], {
+  const launchArgs = PROFILE ? ['--user-data-dir=' + PROFILE] : [];
+  const p = spawn(EXE, launchArgs, {
     env: { ...process.env, WORKBUDDY_REMOTE_DEBUGGING_PORT: String(PORT), ELECTRON_RUN_AS_NODE: undefined, NODE_OPTIONS: undefined },
     detached: true, stdio: 'ignore', windowsHide: false,
   });
@@ -204,16 +221,44 @@ const SNAP_JS = `(() => {
   });
 })()`;
 
+// WorkBuddy 每条回答尾部都挂一张消耗卡：「共消耗 / 1.84 / GLM-5.3」。
+// 这是页面上唯一一处真实的模型回执（别处只显示当前选择，不显示「这一轮实际用了谁」）。
+// 但留在正文里会污染产物 —— 下游会把「共消耗 1.84」当成答案的一部分。
+// 所以：正文剥掉，回执单独取出来进 r.model / r.usage.units（2026-11-24 真跑时发现）。
+// 尾部模型名不是每次都在：settle 拿到的快照可能只渲染到「共消耗 / 1.08」。
+// 所以模型名那一行是可选的 —— 缺了就用我们钉的那个（pinnedModel），不算失败。
+// 实测尾部形状：`共消耗` / `0.03` / `DeepSeek-V4.1-Flash` / `23:51` —— 模型名与时间戳都在，
+// 但两者不一定同时出现（早先一次只有 模型名，另一次只有时间）,所以后面最多吞两行再判。
+const FOOTER_RE = /\n+共消耗\s*\n\s*([\d.]+)\s*((?:\n+[^\n]{0,40}){0,2})\s*$/;
+const CLOCK_ONLY = /^\d{1,2}:\d{2}(:\d{2})?$/;
+
+export function parseFooter(raw) {
+  const m = String(raw || '').replace(/\r/g, '').match(FOOTER_RE);
+  if (!m) return { units: null, model: null };
+  const tail = String(m[2] || '').split('\n').map((x) => x.trim()).filter((x) => x && !CLOCK_ONLY.test(x));
+  const units = Number(m[1]);
+  return { units: Number.isFinite(units) ? units : null, model: tail[0] || null };
+}
+
 export function cleanReply(raw) {
   if (!raw) return '';
-  const lines = String(raw).replace(/\r/g, '').split('\n').map((l) => l.trim());
+  const lines = String(raw).replace(/\r/g, '').replace(FOOTER_RE, '').split('\n').map((l) => l.trim());
   const kept = lines.filter((l) => !CHROME_LINE.test(l) && !/^[-*]?\s*(任务|耗时|结果|产出长度|\/记忆)\s*[:：]/.test(l));
   return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-export async function ask(prompt, { timeoutMs = 240000, settleMs = 3500 } = {}) {
+export async function ask(prompt, { timeoutMs = 240000, settleMs = 3500, model = null } = {}) {
   const t0 = Date.now();
   await ensureWorkbuddy();
+  // lane 写成 workbuddy:<模型> 时由这里落到真实模型上。切不动不阻断 ——
+  // 钉错模型是「少一路异源」，钉不上就整个派活失败是更坏的失败。
+  let modelNote = null;
+  let pinnedModel = null;
+  if (model) {
+    const sm = await setModel(model);
+    if (!sm.ok) { modelNote = sm.reason || '切不动'; console.error('[workbuddy] 钉模型失败（继续用当前模型）：' + modelNote); }
+    else { pinnedModel = sm.to || model; if (sm.from !== sm.to) console.error('[workbuddy] 模型 ' + sm.from + ' → ' + sm.to); }
+  }
   const c = await connect();
   try {
     // 发送前先等页面安静：上一轮还在流式生成时取的基线，会让「页面没变」被误判成
@@ -318,6 +363,7 @@ export async function ask(prompt, { timeoutMs = 240000, settleMs = 3500 } = {}) 
     }
     if (!lastText) throw new Error('等了 ' + Math.round((Date.now() - t0) / 1000) + ' 秒没拿到回答');
     const text = cleanReply(lastText);
+    const footer = parseFooter(lastText);
     const ms = Date.now() - t0;
     // orchestra 约定字段：addedText / usage / elapsedMs / outputChars
     return {
@@ -329,7 +375,10 @@ export async function ask(prompt, { timeoutMs = 240000, settleMs = 3500 } = {}) 
       ms,
       elapsedMs: ms,
       outputChars: text.length,
-      usage: { in: 0, out: 0 },
+      // 模型优先用页面回执（那一轮真实用了谁），其次用我们钉的那个，最后才是 null。
+      // 记账靠这个字段区分通道 —— 缺了它账上全是 'default'。
+      model: footer.model || pinnedModel || null,
+      usage: { in: 0, out: 0, units: footer.units },
     };
   } finally {
     c.close();
@@ -396,6 +445,22 @@ export async function askFile(taskPrompt, opts = {}) {
  * @returns {Promise<{ok:boolean, from:string|null, to:string|null, reason?:string, menu?:string[]}>}
  *          永不抛异常：换模型是优化，不是前置条件（切不动只记一行，不阻断派活）
  */
+// 真鼠标点击：React 的 trigger 用 el.click() 不弹菜单（实测 2026-11-24，17 个 item 一个都不出现）。
+// 这不是「浏览器里点一下」能替代的 —— 合成事件 isTrusted=false，组件按原生 pointer 判定。
+async function clickReal(c, rectExpr) {
+  const rect = await c.ev(rectExpr);
+  if (!rect || typeof rect.x !== 'number') return { ok: false, reason: '元素不可见或不存在' };
+  await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: rect.x, y: rect.y, button: 'left', clickCount: 1 });
+  await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rect.x, y: rect.y, button: 'left', clickCount: 1 });
+  return { ok: true, rect };
+}
+
+const TRIGGER_RECT = "(() => { const b = document.querySelector('.cr-model-selector__trigger'); if (!b) return null; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()";
+
+// 用 innerText 而不是正则归一空白：少一层反斜杠转义，也少一个只有真跑才发现的手滑点。
+function itemRectExpr(want) {
+  return "(() => { const want = " + JSON.stringify(String(want)) + "; for (const el of document.querySelectorAll('.cr-model-selector__item')) { const t = (el.innerText || '').trim(); if (t.includes(want)) { const r = el.getBoundingClientRect(); if (r.width > 10 && r.height > 6) return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; } } return null; })()";
+}
 export async function setModel(name) {
   const want = String(name == null ? '' : name).trim();
   if (!want) return { ok: false, from: null, to: null, reason: '没给模型名' };
@@ -409,7 +474,8 @@ export async function setModel(name) {
     const from = await c.ev(CUR);
     if (from && from.includes(want)) return { ok: true, from, to: from, reason: '本来就是它' };
 
-    await c.ev(`(() => { const b = document.querySelector('.cr-model-selector__trigger'); if (b) { b.click(); return 'ok'; } return 'no-trigger'; })()`);
+    const opened = await clickReal(c, TRIGGER_RECT);
+    if (!opened.ok) return { ok: false, from: null, to: null, reason: '模型选择器点不开：' + opened.reason };
 
     const ITEMS = `(() => [...document.querySelectorAll('.cr-model-selector__item')].map((el) => {
       const r = el.getBoundingClientRect();
@@ -424,14 +490,8 @@ export async function setModel(name) {
     }
     if (!menu.length) return { ok: false, from, to: from, reason: '点了 trigger 但菜单没弹出（原生菜单或还没渲染）', menu: [] };
 
-    const hit = await c.ev(`(() => {
-      const want = ${JSON.stringify(want)};
-      for (const el of document.querySelectorAll('.cr-model-selector__item')) {
-        if (el.textContent.replace(/\\s+/g, ' ').includes(want)) { el.click(); return 'clicked'; }
-      }
-      return 'not-found';
-    })()`);
-    if (hit !== 'clicked') return { ok: false, from, to: from, reason: '菜单里没有「' + want + '」', menu };
+    const hit = await clickReal(c, itemRectExpr(want));
+    if (!hit.ok) return { ok: false, from, to: from, reason: '菜单里没有「' + want + '」（' + hit.reason + '）', menu };
 
     await sleep(1200);
     const to = await c.ev(CUR);
@@ -477,7 +537,8 @@ export async function listModels() {
     c = await connect();
     const CUR = `(() => { const t = document.querySelector('.cr-model-selector__trigger'); return t ? t.textContent.trim().replace(/\s+/g, ' ') : null; })()`;
     const current = await c.ev(CUR);
-    await c.ev(`(() => { const b = document.querySelector('.cr-model-selector__trigger'); if (b) { b.click(); return 'ok'; } return 'no-trigger'; })()`);
+    const opened = await clickReal(c, TRIGGER_RECT);
+    if (!opened.ok) return { ok: false, current, reason: '模型选择器点不开：' + opened.reason };
     const ITEMS = `(() => [...document.querySelectorAll('.cr-model-selector__item')].map((el) => {
       const r = el.getBoundingClientRect();
       return { t: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40), vis: r.width > 10 && r.height > 6 };
@@ -488,7 +549,8 @@ export async function listModels() {
       menu = (await c.ev(ITEMS)) || [];
       if (menu.length) break;
     }
-    try { await c.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); } catch { }
+    // 原来是 c.call(...) —— connect() 返回的对象里没有 call，只有 send，所以这行从写下来那天起就静默失败。
+    try { await c.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); } catch { }
     if (!menu.length) return { ok: false, current, reason: '点了 trigger 但菜单没弹出' };
     return { ok: true, current, models: menu };
   } catch (e) {
