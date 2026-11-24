@@ -8,7 +8,7 @@
   },
   "candidates": [
     {
-      "who": "owta-evolve-g1",
+      "who": "owta-evolve-g2",
       "file": "D:\\ai project\\ai team work\\dispatch\\cand-owta-supervise.mjs",
       "unit": "lib/supervise.mjs",
       "mech": {
@@ -17,22 +17,22 @@
         "ext": false
       },
       "tri": {
-        "value": 19,
-        "confidence": 0.864
+        "value": 21,
+        "confidence": 0.955
       },
       "meter": {
-        "verified": 19,
-        "wallMs": 6500,
-        "tokens": 12986,
-        "bytes": 2654,
+        "verified": 21,
+        "wallMs": 12400,
+        "tokens": 23504,
+        "bytes": 2693,
         "deps": 0
       },
       "attest": {
-        "hash": "e609ff63f7ca225505f0f4deaf1f0d927cf7851c14fd1b56227e649d4344c4d9",
+        "hash": "272bacefd5cf57770fb444e7994c4588d1ed0bb0e8ca7b677e2aaf56f1179c3d",
         "ok": true
       },
       "judge": {
-        "passed": 19,
+        "passed": 21,
         "total": 22,
         "fail": []
       }

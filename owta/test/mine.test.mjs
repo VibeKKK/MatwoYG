@@ -88,6 +88,48 @@ const ok = (cond, name) => {
   ok(!text.includes('undefined'), '报告里不出现 undefined');
 }
 
+// ---- 回装失败喂回（2026-11-25）----
+// 为什么值得单测：红名喂回是 owta 在 MG 里最不可替代的能力（单发不知道别的测试会红），
+// 而 parseRedTests 一漏名字，模型就等于没收到反馈，白烧一轮预算。
+
+{
+  const text = [
+    '✖ RFC850 (3ms)',
+    '✗ test/durfmt.test.mjs',
+    '  ✖ RFC850 (2ms)',
+    'ok 没事',
+  ].join(String.fromCharCode(10));
+  const reds = M.parseRedTests(text);
+  ok(reds.length === 2, '红名：抽到 2 条（去重后）');
+  ok(reds[0] === 'RFC850', '红名：第一条是用例名不是汇总行');
+  ok(reds.includes('test/durfmt.test.mjs'), '红名：认得 test/ 路径行');
+  ok(M.parseRedTests('').length === 0, '红名：空文本给空数组');
+  const many = Array.from({ length: 20 }, (_, i) => '✖ case' + i).join(String.fromCharCode(10));
+  ok(M.parseRedTests(many).length === 12, '红名：最多 12 条（不把题面撑爆）');
+}
+
+{
+  const base = { task: 'x', context: '原题面', baseline: 1 };
+  const aug = M.augmentContext(base, ['RFC850', 'fuzzing']);
+  ok(aug !== base, '喂回：返回新对象（不就地改题目）');
+  ok(base.context === '原题面', '喂回：原对象没被改动');
+  ok(aug.context.includes('原题面'), '喂回：保留原题面');
+  ok(aug.context.includes('RFC850'), '喂回：带具体红名');
+  ok(aug.context.includes('回装'), '喂回：说明这些红是回装时出现的');
+  ok(aug.task === 'x' && aug.baseline === 1, '喂回：其他字段原样带走');
+  const same = M.augmentContext(base, []);
+  ok(!String(same.context).includes('回装'), '喂回：没有红名就不加噪音');
+}
+
+{
+  ok(M.budgetExceeded({ wallMs: 1000, tokens: 10 }, {}).stop === false, '预算：默认不限');
+  const t = M.budgetExceeded({ wallMs: 0, tokens: 5000 }, { maxTokens: 4000 });
+  ok(t.stop === true && t.why.includes('token'), '预算：token 到顶就停');
+  const m = M.budgetExceeded({ wallMs: 70000, tokens: 0 }, { maxMinutes: 1 });
+  ok(m.stop === true && m.why.includes('时间'), '预算：时间到顶就停');
+  ok(M.budgetExceeded({ wallMs: 70000, tokens: 9000 }, { maxMinutes: 5, maxTokens: 99999 }).stop === false, '预算：没到顶就继续');
+}
+
 test('mine 传送带判据', () => {
   console.log(String.fromCharCode(10) + pass + ' 通过 / ' + fails.length + ' 失败');
   if (fails.length) console.log('失败：' + fails.join(' | '));

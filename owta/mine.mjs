@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   MINE_CONTRACT, shouldMine, summarizeMined, formatMineReport,
+  parseRedTests, augmentContext, budgetExceeded,
   runCmd, readJson, appendMineLedger,
 } from './lib/mine.mjs';
 
@@ -39,6 +40,19 @@ const lane = flag('lane', 'deepseek');
 const outDir = path.resolve(ROOT, flag('out', 'dispatch'));
 const minCases = Number(flag('min-cases', 1)) || 1;
 const dryRun = has('dry-run');
+const doSmelt = has('smelt');
+const maxTokens = Number(flag('max-tokens', 0)) || 0;
+const maxMinutes = Number(flag('max-minutes', 0)) || 0;
+const unitsFrom = flag('units-from', '');
+if (unitsFrom) {
+  const raw = fs.readFileSync(path.resolve(ROOT, unitsFrom), 'utf8');
+  let list = [];
+  try { list = JSON.parse(raw); } catch { list = raw.split(/[\s,]+/); }
+  for (const u of list) {
+    const id = typeof u === 'string' ? u : (u && (u.id || u.unit));
+    if (id && !units.includes(String(id))) units.push(String(id));
+  }
+}
 const reportFile = flag('report', path.join(ROOT, 'docs', 'reports', 'mine-' + new Date().toISOString().slice(0, 10) + '.md'));
 
 function log(msg) { process.stdout.write(msg + NL); }
@@ -52,8 +66,16 @@ if (!units.length) {
 fs.mkdirSync(outDir, { recursive: true });
 const rows = [];
 const startedAt = Date.now();
+const cum = { wallMs: 0, tokens: 0 };
 
 for (const id of units) {
+  // 预算闸：到顶就带理由收工，不点下一座矿（默认不限）。
+  const bud = budgetExceeded(cum, { maxMinutes, maxTokens });
+  if (bud.stop) {
+    rows.push({ kind: 'skip', id, why: bud.why, cases: 0, wallMs: 0 });
+    log('⏹ ' + id.padEnd(14) + ' 跳过：' + bud.why);
+    continue;
+  }
   const workDir = path.join(ROOT, 'quarry', 'work', id);
   const demandPath = path.join(workDir, 'demand.json');
 
@@ -144,7 +166,48 @@ for (const id of units) {
     candidateFile: path.relative(ROOT, candFile),
     at: new Date().toISOString(),
   };
+
+  // 4) 回装试一次（可选）：满分候选才值得装；真实测试红了就把红名喂回下一轮再挖一代。
+  //    这是 owta 在 MG 里最不可替代的能力：单发永远不知道它会把仓库里别的测试弄红。
+  if (doSmelt && row.verified > 0 && row.verified >= row.total) {
+    const art = path.resolve(ROOT, best.file || row.candidateFile.replace(/\.json$/, '.mjs'));
+    // 默认只跑该单元自己的测试（秒级）；全量回归留给人工/CI，否则一座矿要等 8 分钟。
+    const smeltArgs = [QUARRY, 'smelt', id, art, '--repo', repo];
+    if (!has('full-smelt')) smeltArgs.push('--no-full');
+    const sm = runCmd(process.execPath, smeltArgs, ROOT, 900000);
+    row.smelt = sm.code === 0 ? 'ok' : 'red';
+    const reds = parseRedTests(sm.out + sm.err);
+    row.redTests = reds;
+    log((sm.code === 0 ? '  ✓ ' : '  ✗ ') + id.padEnd(14) + ' 回装 ' + (sm.code === 0 ? '通过' : '红了 ' + reds.length + ' 条'));
+    if (sm.code !== 0 && reds.length) {
+      // 把红名拼进题面再挖一轮：模型看见名字才知道往哪修。
+      const retryDemandPath = path.join(workDir, 'demand-retry.json');
+      fs.writeFileSync(retryDemandPath, JSON.stringify(augmentContext(readJson(demandPath) || {}, reds), null, 2), 'utf8');
+      const retryCand = path.join(outDir, 'cand-owta-' + id + '-retry.json');
+      const rArgs = [EVOLVE, '--demand', retryDemandPath, '--gens', String(gens), '--pop', String(pop),
+        '--lane', lane, '--no-bank', '--json', '--candidates-out', retryCand,
+        '--judge-ref', '1', '--judge-stub', '0'];
+      const t1 = Date.now();
+      const re = runCmd(process.execPath, rArgs, ROOT, 900000);
+      row.retryWallMs = Date.now() - t1;
+      let rres = null;
+      try { const s = re.out.indexOf('{'); rres = s >= 0 ? JSON.parse(re.out.slice(s)) : null; } catch { rres = null; }
+      if (rres && Array.isArray(rres.candidates) && rres.candidates.length) {
+        const rm = rres.candidates[0].meter || {};
+        row.retryVerified = Number(rm.verified) || 0;
+        row.retryAscend = Number(rres.ascend) || 0;
+        row.retryTokens = Number(rm.tokens) || 0;
+        row.retryCandidateFile = path.relative(ROOT, retryCand);
+        row.wallMs += row.retryWallMs;
+        row.tokens += row.retryTokens;
+        log('    ↻ 带红名再挖一轮：真值 ' + row.retryVerified + '/' + row.total + ' · ' + Math.round(row.retryWallMs / 1000) + 's');
+      }
+    }
+  }
+
   rows.push(row);
+  cum.wallMs += Number(row.wallMs) || 0;
+  cum.tokens += Number(row.tokens) || 0;
   log('+' + ' ' + id.padEnd(14) + ' 升 ' + row.ascend + ' · 真值 ' + row.verified + '/' + row.total
     + ' · ' + Math.round(wallMs / 1000) + 's · ' + row.tokens + ' tok');
 }

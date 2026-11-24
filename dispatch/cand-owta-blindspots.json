@@ -1,0 +1,41 @@
+{
+  "contract": "atwo-candidates/1",
+  "task": "实现 lib/blindspots.mjs 里的 CATEGORIES / classify / extractIssues / load / save / record / recall / renderBlock。\n这个单元负责：lib/blindspots.mjs。\n判据是它自己的测试：test/blindspots.test.mjs（13 例），必须全部通过。\n只写这一个文件，不要引用本仓库其它模块；导出名与调用约定必须与原实现一致。\n\n## 隐式容差与换算（这些没导出，但测试依赖它们）\n- DEFAULT_HINT '无固定模式，按提示逐条自查' —— 阈值：测试只做相对比较时，必须与这个值一致（原实现第 8 行）\n- CATS [ —— 阈值：测试只做相对比较时，必须与这个值一致（原实现第 11 行）\n- CAT_IDS CATS.map((c) => c.id) —— 阈值：测试只做相对比较时，必须与这个值一致（原实现第 65 行）",
+  "unit": "lib/blindspots.mjs",
+  "judgeSelfcheck": {
+    "ref": 1,
+    "stub": 0
+  },
+  "candidates": [
+    {
+      "who": "owta-evolve-g2",
+      "file": "D:\\ai project\\ai team work\\dispatch\\cand-owta-blindspots.mjs",
+      "unit": "lib/blindspots.mjs",
+      "mech": {
+        "compile": true,
+        "test": true,
+        "ext": true
+      },
+      "tri": {
+        "value": 13,
+        "confidence": 1
+      },
+      "meter": {
+        "verified": 13,
+        "wallMs": 24700,
+        "tokens": 24167,
+        "bytes": 5082,
+        "deps": 0
+      },
+      "attest": {
+        "hash": "e9019571704785ed22916f53ac4e4018a2218678338a449104604f2701720db0",
+        "ok": true
+      },
+      "judge": {
+        "passed": 13,
+        "total": 13,
+        "fail": []
+      }
+    }
+  ]
+}

@@ -46,9 +46,54 @@ export function planMines(units, assays, opts = {}) {
   return plan;
 }
 
+// 回装失败时，把「真实测试红了哪几条」抽出来喂回下一轮。
+// 这是 owta 在 MG 里最不可替代的一件事：单发永远不知道仓库里别的测试会因为它的改动变红。
+export function parseRedTests(text) {
+  const names = [];
+  const push = (s) => {
+    const n = String(s || '').trim().replace(/^['"]|['"]$/g, '');
+    if (n && !names.includes(n) && names.length < 12) names.push(n);
+  };
+  for (const line of String(text || '').split(String.fromCharCode(10))) {
+    // node:test 的叶子失败：'✖ 用例名 (3ms)' / '✗ 用例名'
+    const m = line.match(/^\s*[✖✗]\s+(.+?)(\s+\(\d+(\.\d+)?m?s\))?\s*$/);
+    if (m) { push(m[1]); continue; }
+    // quarry smelt 的写法：'红：test/foo.test.mjs（2 条）' / '✗ test/foo.test.mjs'
+    const m2 = line.match(/(?:^|\s)[✗x]\s+(test\/[^\s（(]+)/);
+    if (m2) push(m2[1]);
+  }
+  return names;
+}
+
+// 把红名拼进题面的 context：模型只有看见具体名字，才知道往哪修（这条前后差了 0.6 → 1.0）。
+export function augmentContext(demand, redNames) {
+  const base = demand && typeof demand === 'object' ? { ...demand } : {};
+  const names = Array.isArray(redNames) ? redNames.filter(Boolean).slice(0, 12) : [];
+  if (!names.length) return base;
+  const NL = String.fromCharCode(10);
+  base.context = String(base.context || '')
+    + NL + NL + '## 回装时这些真实测试红了（必须让它们转绿，同时不许动已经绿的）' + NL
+    + names.map((n) => '- ' + n).join(NL);
+  return base;
+}
+
+// 预算闸：跑到一半发现已经超了就别再点下一座矿。默认不限。
+export function budgetExceeded(usage, opts = {}) {
+  const wallMs = Number(usage && usage.wallMs) || 0;
+  const tokens = Number(usage && usage.tokens) || 0;
+  const maxMinutes = Number(opts.maxMinutes);
+  const maxTokens = Number(opts.maxTokens);
+  if (Number.isFinite(maxMinutes) && maxMinutes > 0 && wallMs >= maxMinutes * 60000) {
+    return { stop: true, why: '时间到顶（' + Math.round(wallMs / 60000) + ' 分 ≥ ' + maxMinutes + ' 分）' };
+  }
+  if (Number.isFinite(maxTokens) && maxTokens > 0 && tokens >= maxTokens) {
+    return { stop: true, why: 'token 到顶（' + tokens + ' ≥ ' + maxTokens + '）' };
+  }
+  return { stop: false, why: '' };
+}
+
 // 矿账汇总：花了多少、挖到几座、几座真的变强了。
-export function summarizeMined(rows) {
-  const list = Array.isArray(rows) ? rows : [];
+export function summarizeMined(rows) {  const list = Array.isArray(rows) ? rows : [];
   const mined = list.filter((r) => r && r.kind === 'mine');
   const ok = mined.filter((r) => r.ascend > 0);
   const tokens = mined.reduce((a, r) => a + (Number(r.tokens) || 0), 0);
