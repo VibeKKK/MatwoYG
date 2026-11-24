@@ -16,6 +16,7 @@ import { checkDrifts, formatDrifts } from './lib/drift.mjs';
 import { auditBatch, formatRealBatch } from './lib/real-batch.mjs';
 import { run as runDispatch, formatDispatch, tablePath as dispatchTablePath, pickRun, formatPick } from './lib/dispatch-cli.mjs';
 import { engines as adapterEngines, sniff as adapterSniff, unify as adapterUnify, formatView as adapterFormatView, challengeAll as adapterChallengeAll, emit as adapterEmit, formatChallenge as adapterFormatChallenge, formatHandoff as adapterFormatHandoff } from './lib/adapter.mjs';
+import { indexOf as artifactIndexOf, writeIndex as artifactWriteIndex, formatIndex as artifactFormatIndex } from './lib/artifact-index.mjs';
 import * as COUNCIL from './lib/council-cli.mjs';
 import * as VMJUDGE from './vm/judge.mjs';
 import * as MEASURE from './lib/measure.mjs';
@@ -2125,6 +2126,20 @@ const cmdDispatch = async (args = [], RESULT = { data: {} }) => {
     const v = args[i + 1];
     return v && !v.startsWith('--') ? v : null;
   };
+  // 索引：把「跑过的产物」编成台账 —— 三档 + 稳定 ID。不评价好坏，只放进档里。
+  // 这是适配层唯一能独自完成的事：只有它同时知道两个引擎的产物形状。
+  if (args.includes('--index')) {
+    const roots = String(opt('--index') || '.atw/fanout').split(',').map((s) => s.trim()).filter(Boolean);
+    const idx = artifactIndexOf(roots, { base: HERE });
+    RESULT.data.index = idx;
+    if (!JSON_MODE) process.stdout.write(artifactFormatIndex(idx) + String.fromCharCode(10));
+    const outFile = opt('--index-out');
+    if (outFile) {
+      const w = artifactWriteIndex(outFile, idx);
+      if (!JSON_MODE) process.stdout.write('  已落盘：' + w.file + '（' + w.lines + ' 行）' + String.fromCharCode(10));
+    }
+    return EXIT.ok;
+  }
   // 选择与整合：给了候选集就只跑择优（输入是已结算的扇区读数，不再去盘上采观测）。
   // 议事：多 agent 独立提「跨工具配对」，只产出配对，不改配比 —— 采纳的对要交回 dispatch 重算才会进权重。
   if (args.includes('--council')) {

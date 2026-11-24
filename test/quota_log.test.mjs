@@ -128,6 +128,10 @@ function runGo(s, logFile, extraArgs = []) {
       ATWO_TASKS_DIR: s.tasksDir,
       ATWO_MODE_FILE: s.modeFile,
       ATWO_LOG: logFile,
+      // 熔断是「真实世界的通行状态」，不是这个测试要验的东西：
+      // codebuddy 配额耗尽连挂三次之后，go 会整条拒跑，这里就永远拿不到 quota。
+      // 抬到 999 = 这条用例只验接线，不验熔断（熔断自己有 lib/circuit 的测试）。
+      ATWO_CIRCUIT_FILE: path.join(s.base, 'circuit.json'),
     },
   });
   return { code: r.status, out: String(r.stdout || ''), err: String(r.stderr || '') };
