@@ -17,6 +17,7 @@ import { auditBatch, formatRealBatch } from './lib/real-batch.mjs';
 import { run as runDispatch, formatDispatch, tablePath as dispatchTablePath, pickRun, formatPick } from './lib/dispatch-cli.mjs';
 import { engines as adapterEngines, sniff as adapterSniff, unify as adapterUnify, formatView as adapterFormatView, challengeAll as adapterChallengeAll, emit as adapterEmit, formatChallenge as adapterFormatChallenge, formatHandoff as adapterFormatHandoff } from './lib/adapter.mjs';
 import { indexOf as artifactIndexOf, writeIndex as artifactWriteIndex, formatIndex as artifactFormatIndex } from './lib/artifact-index.mjs';
+import { toRows as queryToRows, queryTables, formatQuery as queryFormat, sqlHint as querySqlHint } from './lib/index-query.mjs';
 import * as COUNCIL from './lib/council-cli.mjs';
 import * as VMJUDGE from './vm/judge.mjs';
 import * as MEASURE from './lib/measure.mjs';
@@ -2137,6 +2138,16 @@ const cmdDispatch = async (args = [], RESULT = { data: {} }) => {
     if (outFile) {
       const w = artifactWriteIndex(outFile, idx);
       if (!JSON_MODE) process.stdout.write('  已落盘：' + w.file + '（' + w.lines + ' 行）' + String.fromCharCode(10));
+    }
+    // 查询层：--index-query 把扁平行折成三张表。不引入 duckdb，只给「它能读的形状」。
+    if (args.includes('--index-query')) {
+      const qrows = queryToRows(idx);
+      const tables = queryTables(qrows);
+      RESULT.data.indexQuery = tables;
+      if (!JSON_MODE) {
+        process.stdout.write(queryFormat(tables) + String.fromCharCode(10));
+        if (outFile) process.stdout.write('  ' + querySqlHint(outFile) + String.fromCharCode(10));
+      }
     }
     return EXIT.ok;
   }

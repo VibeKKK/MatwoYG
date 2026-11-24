@@ -175,7 +175,11 @@ const cmd = argv[0] || 'board';
 
 // 除 watch 外，任何一次真实使用都算一次心跳（agent 跑命令 = 有人在这儿干活）。
 // watch 是长时间空转的看板，它跳不能证明「有人在处理信」，所以不刷。
-if (cmd !== 'watch') beat(cmd === 'me' ? argv.slice(1).join(' ') : null);
+// 2026-11-25 修：原来除 watch 外任何命令都刷心跳，包括**只读的看板**。
+// 后果实测到了：我以缺省身份（'dsh-lead'）跑一次 `node pair.mjs`，
+// 就把对端的心跳写成「0 秒前」—— 一个 34 小时没动静的会话被我显示成活着。
+// 看板是只读动作，只读动作不许写别人的存活记录。
+if (cmd !== 'watch' && cmd !== 'board') beat(cmd === 'me' ? argv.slice(1).join(' ') : null);
 
 if (cmd === 'board') {
   console.log(board());

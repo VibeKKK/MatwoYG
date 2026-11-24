@@ -632,7 +632,9 @@ export async function evolve(opts) {
       // 原来写死 tokens: 0，等于把「进化很贵」这件事从账上抹掉（实测 365 次调用全是 0）。
       const usedTokens = typeof o.takeTokens === 'function' ? Number(o.takeTokens()) || 0 : 0;
       genTokens += usedTokens;
-      try { COST.recordCost(root, { gen: g, agent: parent.id, lane: o.lane || (demand && demand.lane) || 'unknown', ms: Date.now() - tMut, tokens: usedTokens }); } catch { /* 记账失败不该让一整代白跑 */ }
+      // 多通道分工时每个个体用自己的通道，账要按「实际是谁回的」记，否则成本表撒谎。
+      const laneOfCall = (typeof o.laneOf === 'function' ? (o.laneOf(i) || o.lane) : o.lane);
+      try { COST.recordCost(root, { gen: g, agent: parent.id, lane: laneOfCall || (demand && demand.lane) || 'unknown', ms: Date.now() - tMut, tokens: usedTokens }); } catch { /* 记账失败不该让一整代白跑 */ }
       next.push({
         id: 'g' + (g + 1) + 'p' + i, gen: g + 1, parent: parent.id, genes: parent.genes,
         text: childText, mutated, tried,

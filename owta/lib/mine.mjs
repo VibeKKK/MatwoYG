@@ -46,6 +46,16 @@ export function planMines(units, assays, opts = {}) {
   return plan;
 }
 
+// 多通道分工：个体 i 该用哪个通道。轮流发，负数/非法 i 也落在合法下标上。
+export function laneAt(lanes, i) {
+  const list = Array.isArray(lanes) ? lanes.filter(Boolean) : [];
+  if (!list.length) return null;
+  const n = list.length;
+  const k = Number(i);
+  const idx = Number.isFinite(k) ? ((Math.trunc(k) % n) + n) % n : 0;
+  return list[idx];
+}
+
 // 回装失败时，把「真实测试红了哪几条」抽出来喂回下一轮。
 // 这是 owta 在 MG 里最不可替代的一件事：单发永远不知道仓库里别的测试会因为它的改动变红。
 export function parseRedTests(text) {

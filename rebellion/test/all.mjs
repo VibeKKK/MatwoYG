@@ -168,6 +168,89 @@ t('按靶子过滤弹药', () => {
 });
 
 console.log('');
+console.log('攻击面分类学');
+
+import { CATEGORIES, AMMO_CATEGORY, categoryOf, scanAmmo, coverage, formatCoverage, normalizeAmmoId } from '../lib/taxonomy.mjs';
+
+t('四类攻击面都登记了（数据/计费/身份/闸门）', () => {
+  for (const k of ['integrity', 'billing', 'identity', 'blindspot']) assert.ok(CATEGORIES[k], k + ' 缺');
+  for (const k of Object.keys(CATEGORIES)) {
+    assert.ok(CATEGORIES[k].promise, k + ' 没写它护的是什么承诺');
+    assert.ok(CATEGORIES[k].hurt, k + ' 没写破了会怎样');
+  }
+});
+
+t('没登记的弹药算 unclassified，不默认归到某一类', () => {
+  assert.equal(categoryOf('owta/brand-new-attack'), 'unclassified');
+  assert.equal(categoryOf(''), 'unclassified');
+  assert.equal(categoryOf(null), 'unclassified');
+});
+
+t('现存的每一条弹药都登记了分类（新弹药忘了登记会在这里红）', () => {
+  const ids = scanAmmo(ROOT);
+  assert.ok(ids.length >= 5, '弹药太少：' + ids.length);
+  const bad = ids.filter((id) => categoryOf(id) === 'unclassified');
+  assert.deepEqual(bad, [], '这 ' + bad.length + ' 发没登记打的是什么承诺：' + bad.join(', '));
+});
+
+t('AMMO_CATEGORY 里不允许有拼错的分类名', () => {
+  for (const [id, c] of Object.entries(AMMO_CATEGORY)) {
+    assert.ok(CATEGORIES[c], id + ' 的分类 ' + c + ' 不存在');
+  }
+});
+
+t('一类弹药都没有时，算作空档并说出它护的承诺', () => {
+  const cov = coverage(['owta/read-internal-free'], []);
+  assert.deepEqual(cov.gaps, ['integrity', 'identity', 'blindspot']);
+  const txt = formatCoverage(cov);
+  assert.ok(txt.includes('空着的攻击面'), '没报空档');
+  assert.ok(txt.includes('谁做的就记成谁'), '没写出空档护的是什么承诺');
+});
+
+t('unclassified 不算空档（两件事分开报）', () => {
+  const ammoNow = scanAmmo(ROOT).filter((id) => categoryOf(id) !== 'unclassified');
+  const cov = coverage(ammoNow, []);
+  assert.deepEqual(cov.gaps, []);
+  assert.equal(cov.unclassified, 0);
+});
+
+t('没跑过的弹药单独计数，不混进顶住', () => {
+  const cov = coverage(['owta/read-internal-free'], []);
+  const billing = cov.cells.find((c) => c.cat === 'billing');
+  assert.equal(billing.ammo, 1);
+  assert.equal(billing.untested, 1);
+  assert.equal(billing.held, 0);
+  assert.equal(billing.hole, 0);
+});
+
+t('账本里的 hole 与 held 分开统计（破过和顶住是两回事）', () => {
+  const rows = [
+    { id: 'owta/read-internal-free', verdict: 'hole' },
+    { id: 'owta/read-internal-free', verdict: 'hole' },
+    { id: 'owta/read-dedupe-by-path', verdict: 'held' },
+    { id: 'owta/read-dedupe-by-path', verdict: 'broken' },
+  ];
+  const cov = coverage(['owta/read-internal-free', 'owta/read-dedupe-by-path'], rows);
+  const billing = cov.cells.find((c) => c.cat === 'billing');
+  assert.equal(billing.hole, 2);
+  assert.equal(billing.held, 1);
+  assert.equal(billing.untested, 0);
+});
+t('两个来源的弹药 id 归一到同一个（磁盘用 / 账本用 -）', () => {
+  assert.equal(normalizeAmmoId('owta/read-internal-free'), 'owta/read-internal-free');
+  assert.equal(normalizeAmmoId('owta-read-internal-free'), 'owta/read-internal-free');
+  assert.equal(normalizeAmmoId('atwo-gate-blind-to-vm-agents'), 'atwo/gate-blind-to-vm-agents');
+  assert.equal(normalizeAmmoId(''), '');
+  assert.equal(normalizeAmmoId(null), '');
+});
+
+t('账本里用连字符记的 id，能算进它那一类的打穿次数（不归一就会显示成没跑过）', () => {
+  const rows = [{ id: 'owta-read-internal-free', verdict: 'hole' }];
+  const cov = coverage(['owta/read-internal-free'], rows);
+  const billing = cov.cells.find((c) => c.cat === 'billing');
+  assert.equal(billing.hole, 1, '账本里的 id 没对上磁盘的 id —— 覆盖表会假绿');
+  assert.equal(billing.untested, 0);
+});
 if (fails.length) {
   console.log(fails.length + ' 项失败：');
   for (const f of fails) console.log('  - ' + f);

@@ -15,7 +15,8 @@ import { EXIT, EXIT_TEXT } from './lib/exit.mjs';
 import { listAmmo, loadAmmo } from './lib/ammo.mjs';
 import { probeTargets, formatTargets } from './lib/targets.mjs';
 import { replayOne, VERDICT_TEXT } from './lib/replay.mjs';
-import { append as ledgerAppend, rollup, isRetired, formatRollup, pad, RETIRE_AFTER } from './lib/ledger.mjs';
+import { append as ledgerAppend, readAll, rollup, isRetired, formatRollup, pad, RETIRE_AFTER } from './lib/ledger.mjs';
+import { CATEGORIES, scanAmmo, coverage, formatCoverage, categoryOf } from './lib/taxonomy.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
@@ -32,7 +33,7 @@ function out(obj, json) {
   console.log(typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2));
 }
 
-const USAGE = "rebellion —— 从外面打 atwo 与 owta。只读靶子，只报不修，判据必须能被一段 bash 重放。\n\n  rebellion list                                这次能打哪些弹药（含每条的 claim）\n  rebellion probe [--target owta|atwo] [--id X] 真打一遍（每次都在自己的空沙箱里）\n  rebellion ledger                              攻击账本：每条弹药最近判定 + 连续打不中次数\n  rebellion doctor                              靶子够不够得着\n\n退出码：0 顶住了 / 2 用法错 / 3 样本坏了 / 4 有洞 / 5 够不着靶子 / 6 拒绝执行\n注意 4 不是故障 —— 它是结论：靶子被打穿了。和 atwo gate 的 4 一个意思。";
+const USAGE = "rebellion —— 从外面打 atwo 与 owta。只读靶子，只报不修，判据必须能被一段 bash 重放。\n\n  rebellion list                                这次能打哪些弹药（含每条的 claim）\n  rebellion probe [--target owta|atwo] [--id X] 真打一遍（每次都在自己的空沙箱里）\n  rebellion ledger                              攻击账本：每条弹药最近判定 + 连续打不中次数\n  rebellion doctor                              靶子够不够得着\n  rebellion taxonomy                            哪一类承诺从没被打过（没打过的和顶住的是两件事）\n\n退出码：0 顶住了 / 2 用法错 / 3 样本坏了 / 4 有洞 / 5 够不着靶子 / 6 拒绝执行\n注意 4 不是故障 —— 它是结论：靶子被打穿了。和 atwo gate 的 4 一个意思。";
 
 async function cmdList() {
   const ammo = listAmmo(HERE, arg('target'));
@@ -119,6 +120,16 @@ function cmdLedger() {
   out(NL + (rows.length ? formatRollup(rows) : '  账本是空的 —— 一次也没打过。'), false);
 }
 
+function cmdTaxonomy() {
+  // 扫盘拿弹药清单：新加一条弹药会自动出现在覆盖表里，
+  // 但它的分类仍要人登记，否则以 unclassified 出现（不默认归类）。
+  const ids = scanAmmo(HERE);
+  const rows = readAll(HERE).map((x) => ({ id: x.id, verdict: x.verdict }));
+  const cov = coverage(ids, rows);
+  if (asJson) return out({ ok: true, exit: EXIT.OK, ammo: ids.length, ...cov }, true);
+  out(String.fromCharCode(10) + formatCoverage(cov), false);
+}
+
 function cmdDoctor() {
   const t = probeTargets(REPO);
   const ammo = listAmmo(HERE);
@@ -133,6 +144,7 @@ function cmdDoctor() {
     if (verb === 'probe') return await cmdProbe();
     if (verb === 'ledger') return cmdLedger();
     if (verb === 'doctor') return cmdDoctor();
+    if (verb === 'taxonomy') return cmdTaxonomy();
     if (verb === '' || verb === 'help' || verb === '--help') return out(USAGE, false);
     console.error('rebellion: 没有「' + verb + '」这个动作。');
     console.error(USAGE);

@@ -44,6 +44,21 @@ const doSmelt = has('smelt');
 const maxTokens = Number(flag('max-tokens', 0)) || 0;
 const maxMinutes = Number(flag('max-minutes', 0)) || 0;
 const unitsFrom = flag('units-from', '');
+// 夜班一键（2026-11-25）：不给名单时自己去仓库里挑 —— 让「跑哪些矿」不再由人拍。
+const autoN = Number(flag('auto', 0)) || 0;
+if (autoN > 0 && !units.length) {
+  const s = runCmd(process.execPath, [QUARRY, 'seam', '--repo', repo, '--json'], ROOT, 600000);
+  let seams = [];
+  try { const i = s.out.indexOf('{'); seams = i >= 0 ? (JSON.parse(s.out.slice(i)).seams || []) : []; } catch { seams = []; }
+  // 只挑「有测试、用例够多」的单元；少的挖了也判不出差别（这道筛子和 assay 的门互补）。
+  const picked = seams.filter((x) => x && x.id && Number(x.cases) >= minCases);
+  for (const x of picked.slice(0, autoN)) units.push(String(x.id));
+  if (!units.length) {
+    log('! 仓库里没挑出可挖的单元（seam 找到 ' + seams.length + ' 个，用例 ≥' + minCases + ' 的 0 个）');
+  } else {
+    log('自动挑了 ' + units.length + ' 座矿（seam 共 ' + seams.length + ' 个）：' + units.join(', '));
+  }
+}
 if (unitsFrom) {
   const raw = fs.readFileSync(path.resolve(ROOT, unitsFrom), 'utf8');
   let list = [];

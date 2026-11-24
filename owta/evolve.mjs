@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { evolve, loadDemand, buildMutatePrompt, extractEdits, applyEdits } from './lib/evolve.mjs';
 import { resolveAsk, laneIds } from '../lib/lanes.mjs';
+import { laneAt } from './lib/mine.mjs';
 import { judgeDifficulty, formatDifficulty, withSample } from './lib/difficulty.mjs';
 import { candidateFromBest, writeCandidateSet } from './lib/mg-candidates.mjs';
 
@@ -36,7 +37,11 @@ if (argv.includes('--json')) {
 const demandPath = argOf(argv, 'demand', path.join(HERE, 'demo', 'demand.json'));
 const gens = Number(argOf(argv, 'gens', 5));
 const pop = Number(argOf(argv, 'pop', 4));
-const lane = argOf(argv, 'lane', 'codebuddy');
+// 多通道分工（2026-11-25）：--lane deepseek,qoder 让不同个体用不同脑子。
+// 为什么有用：同一通道的变异会一起卡在同一个局部最优（diverge 上不去），
+// 异源变异才有机会跳出；成本不变（还是 pop 次调用），只是换了谁来回。
+const lanes = String(argOf(argv, 'lane', 'codebuddy')).split(',').map((s) => s.trim()).filter(Boolean);
+const lane = lanes[0];
 const dry = argv.includes('--dry');
 
 // 2026-11-19 真 bug：这里原本是 loadDemand(path.dirname(demandPath)) —— 传目录进去就会读回
@@ -48,14 +53,24 @@ if (dry) {
   console.log('需求：' + demand.task);
   console.log('判分：' + demand.judge.cmd + '（' + demand.judge.cases + ' 例）');
   console.log('基线：' + demand.baseline);
-  console.log('通道：' + lane + '（可用：' + laneIds().join(',') + '）');
+  console.log('通道：' + lanes.join(' + ') + '（可用：' + laneIds().join(',') + '）');
   console.log('代数：' + gens + ' · 族群：' + pop);
   if (argv.includes('--probe')) console.log('模式：难度探针（真跑 2 代 × 2 个体 · 4 次调用 · 只回答「值不值得开长跑」）');
   process.exit(0);
 }
 
-const ask = resolveAsk(lane);
-if (!ask) { console.error('通道 ' + lane + ' 不可用'); process.exit(2); }
+// 每个通道各解析一次；解析不出来的从分工里剔掉，但至少要剩一个，否则不跑。
+const askByLane = new Map();
+const deadLanes = [];
+for (const l of lanes) {
+  const a = resolveAsk(l);
+  if (a) askByLane.set(l, a); else deadLanes.push(l);
+}
+const liveLanes = lanes.filter((l) => askByLane.has(l));
+if (!liveLanes.length) { console.error('通道 ' + lanes.join(',') + ' 全都不可用'); process.exit(2); }
+if (deadLanes.length) console.log('! 这些通道不可用，已从分工里剔除：' + deadLanes.join(',') + '（剩 ' + liveLanes.join(' + ') + '）');
+// 个体 i 用哪个通道：轮流发；死通道已剔掉，所以不会叫到不存在的脑子。
+const laneOf = (i) => laneAt(liveLanes, i);
 
 // 初始族群：同一份种子 + 六种性情。性情不改代码，只改「怎么想问题」。
 const GENE_SETS = [
@@ -85,6 +100,8 @@ const res = await evolve({
   root: ROOT,
   // 记账要用真通道名：不传的话 cost.jsonl 里全是 unknown，按赛道算钱就成了空话。
   lane,
+  // 多通道分工：记账按「个体 i 实际用的通道」落，成本表才不撒谎。
+  laneOf,
   demand,
   gens: realGens,
   pop: realPop,
@@ -105,7 +122,10 @@ const res = await evolve({
         fs.writeFileSync(String(process.env.OWTA_DEBUG_PROMPT), prompt, 'utf8');
       } catch { /* 调试写盘失败不影响进化 */ }
     }
-    const r = await ask(prompt, { maxTurns: 6 });
+    // 这个个体用哪个通道（多通道分工时轮流发），失败就退回第一个活着的。
+    const myLane = laneOf(_i);
+    const myAsk = askByLane.get(myLane) || askByLane.get(liveLanes[0]);
+    const r = await myAsk(prompt, { maxTurns: 6 });
     // usage{in,out} 一直没被取，代价就成了 0（实测 365 次调用全记 0 tokens）。
     if (r && r.usage) pendingTokens += (Number(r.usage.in) || 0) + (Number(r.usage.out) || 0);
     // 通道返回的是 {ok, addedText, err} 对象。直接 String() 会得到 '[object Object]'，

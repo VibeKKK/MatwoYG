@@ -130,6 +130,18 @@ const ok = (cond, name) => {
   ok(M.budgetExceeded({ wallMs: 70000, tokens: 9000 }, { maxMinutes: 5, maxTokens: 99999 }).stop === false, '预算：没到顶就继续');
 }
 
+// ---- 多通道轮转（2026-11-25）----
+// 分工一旦轮错，某些个体就永远用同一个脑子，diverge 上不去而我们看不出来。
+{
+  const lanes = ['deepseek', 'qoder'];
+  ok(M.laneAt(lanes, 0) === 'deepseek', '多通道轮转：0 号用第一个');
+  ok(M.laneAt(lanes, 1) === 'qoder', '多通道轮转：1 号换第二个');
+  ok(M.laneAt(lanes, 2) === 'deepseek', '多通道轮转：2 号绕回第一个');
+  ok(M.laneAt(lanes, -1) === 'qoder', '多通道轮转：负数也落在合法下标');
+  ok(M.laneAt([], 0) === null, '多通道轮转：空名单给 null 而不是崩');
+  ok(M.laneAt(['', 'x'], 0) === 'x', '多通道轮转：空串被剔掉');
+}
+
 test('mine 传送带判据', () => {
   console.log(String.fromCharCode(10) + pass + ' 通过 / ' + fails.length + ' 失败');
   if (fails.length) console.log('失败：' + fails.join(' | '));
