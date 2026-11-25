@@ -32,7 +32,8 @@ t("不误伤：正常答案里出现「可能有理解偏差」不判抄样板",
 });
 
 t("fileAnchor 缺省关：没有文件行号也不判死（owta 的理由里本来就没有行号）", () => {
-  const r = A.assay(claim({ answer: "我先把空地占上再谈别的。", evidence: "自己账本里 3 次记过", falsify: "如果第 89 个字符算错空格，位置就整体偏 1" }));
+  // fixture 必须够长：stubAnswer 会把「去掉序号标点后不足二十字」判成没实质内容，那是另一条判据的事。
+  const r = A.assay(claim({ answer: "我先把空地占上再谈别的：六块地里 l1 已经被占，趁空着的先钉住一块落脚地，等有人来读再谈答题和下注。", evidence: "自己账本里 3 次记过，最近一次是上一轮答题答错了位置", falsify: "如果第 89 个字符算错空格，位置就整体偏 1" }));
   assert.equal(r.verdict, A.V.pass);
 });
 

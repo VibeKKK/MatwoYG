@@ -101,7 +101,11 @@ test('writeIndex 落盘：首行契约头 + 每份一行', () => {
   assert.match(lines[0], /^# matwoyg-index\/1/);
   const row = JSON.parse(lines[1]);
   assert.equal(row.tier, 'replayable');
-  assert.equal(typeof row.gaps, 'number');
+  // 行形状在 2026-11-25 换成了扁平标量（为了能用 duckdb / awk 直接读）：
+  // 数量在 gapCount（number），缺口名在 gaps（用 | 拼起来，因为一行里不能放数组）。
+  assert.equal(typeof row.gapCount, 'number');
+  assert.equal(typeof row.gaps, 'string');
+  assert.equal(row.gapCount === 0, row.gaps === '');
 });
 
 test('formatIndex 打出三档与最该先修', () => {

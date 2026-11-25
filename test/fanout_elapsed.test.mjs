@@ -33,7 +33,7 @@ await t('真调了父审时 reviewMs 必须非 0（不许一律记 0 掩盖）',
         await new Promise((r) => setTimeout(r, 60));
         return { ok: true, addedText: JSON.stringify([{ id: 'child-1', verdict: 'PASS', reason: 'atwo.mjs:190 对得上' }, { id: 'child-2', verdict: 'PASS', reason: 'atwo.mjs:190 对得上' }]) };
       }
-      return { ok: true, addedText: 'ANSWER: 有\nEVIDENCE: atwo.mjs:190 就是 EXIT 表' };
+      return { ok: true, addedText: 'ANSWER: 有六个退出码，错误码在常量段里逐个列出\nEVIDENCE: atwo.mjs:190 就是 EXIT 表' };
     },
   });
   assert.ok(res.elapsed.reviewMs >= 50, 'reviewMs=' + res.elapsed.reviewMs);

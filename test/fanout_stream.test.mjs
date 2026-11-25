@@ -14,7 +14,11 @@ let pass = 0, fail = 0;
 const cases = [];
 const it = (n, f) => cases.push([n, f]);
 
-const OK = 'ANSWER: ok\nEVIDENCE: atwo.mjs:190';
+// 合格产物：必须同时满足 assay 的 stubAnswer（有实质内容，不能只剩两个字符）
+// 与 fileAnchor（EVIDENCE 里带「文件:行」）。2026-11-25 之前这里写的是 'ANSWER: ok'，
+// stubAnswer 加上之后 3 路全被判死 → 父审一次都没被调用，三条流式断言集体假红。
+// 教训：fixture 也得跟着判据长；判据变严时红的是测试，不代表被测行为坏了。
+const OK = 'ANSWER: 这个函数把路径归一化之后交给上游处理\nEVIDENCE: atwo.mjs:190';
 const NO_EVIDENCE = 'ANSWER: 我觉得是这样，但没有给证据';
 
 // 默认父审：把提示里出现的 id 全判 PASS（

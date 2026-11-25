@@ -45,6 +45,9 @@ export const CATEGORIES = {
 export const AMMO_CATEGORY = {
   'atwo/attest-all-failed-but-green': 'blindspot',
   'atwo/gate-blind-to-vm-agents': 'blindspot',
+  // 适配层第一次被从外面打：它转述引擎结论时，把「别人的自述」当成了「磁盘上的事实」。
+  // 归 blindspot 而不是 integrity：坏的不是账本，是「上游以为已经验过了」这件事。
+  'dispatch/adapter-trusts-fake-verdict': 'blindspot',
   'owta/append-bypasses-land': 'integrity',
   'owta/read-internal-free': 'billing',
   'owta/read-dedupe-by-path': 'billing',

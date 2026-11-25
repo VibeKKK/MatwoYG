@@ -48,7 +48,7 @@ await ta('只有主力一条可用时退回它，而不是瞎挑一条', async (
   assert.strictEqual(pickReviewLane(dir, { avoid: ['codebuddy'] }), 'codebuddy');
 });
 
-const childAsk = async () => ({ ok: true, addedText: 'ANSWER:\n答案\nEVIDENCE:\natwo.mjs:190 const EXIT' });
+const childAsk = async () => ({ ok: true, addedText: 'ANSWER:\n这个函数把路径归一化之后交给上游处理\nEVIDENCE:\natwo.mjs:190 const EXIT' });
 const reviewAsk = async () => ({ ok: true, addedText: JSON.stringify({ reviews: [{ id: 'child-1', verdict: 'PASS', why: 'w' }, { id: 'child-2', verdict: 'PASS', why: 'w' }] }) });
 const PROBES = [{ lane: 'codebuddy', ready: true, parallel: 6, quality: 'high', roles: ['writer', 'review'] }];
 

@@ -18,12 +18,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as trae from './providers/trae.mjs';
 import * as workbuddy from './providers/workbuddy.mjs';
+import * as qoder from './providers/qoder.mjs';
+import * as generic from './providers/generic.mjs';
 
-export const PROVIDERS = [trae, workbuddy];
+// 表驱动的通道（recipes.json）：加软件 = 加一条，不改代码。
+const RECIPES = generic.loadRecipes();
+export const RECIPE_LANES = RECIPES.lanes;
+export const RECIPE_FILE = RECIPES.file;
+export const RECIPE_OK = RECIPES.ok;
+export const RECIPE_COVERED = RECIPES.coveredByCode;
+export const PROVIDERS = [trae, workbuddy, qoder, ...RECIPES.lanes.map(generic.makeProvider)];
 
 /** 这些状态算「今天这趟没白跑」。OK_UNVERIFIED 不算失败但也不算实锤，单独一档。 */
 export const GOOD = new Set(['OK', 'ALREADY', 'OK_UNVERIFIED']);
-export const READY = new Set(['READY', 'INACTIVE']);
+export const READY = new Set(['READY', 'INACTIVE', 'NOT_APPLICABLE']);
 
 export function byName(name) {
   return PROVIDERS.find((p) => p.meta.name === name) || null;
@@ -94,8 +102,8 @@ export async function signinAll(root, opts = {}) {
   };
 }
 
-const MARK = { OK: '✓', ALREADY: '✓', OK_UNVERIFIED: '≈', READY: '·', INACTIVE: '·', NO_AUTH: '✗', FAIL: '✗', BLOCKED: '✗' };
-const CN = { OK: '签上了', ALREADY: '今天已签', OK_UNVERIFIED: '说成功但没回查上', READY: '待领', INACTIVE: '活动没开', NO_AUTH: '登录态失效', FAIL: '失败', BLOCKED: '签不了' };
+const MARK = { OK: '✓', ALREADY: '✓', OK_UNVERIFIED: '≈', READY: '·', INACTIVE: '·', NOT_APPLICABLE: '·', NO_AUTH: '✗', FAIL: '✗', BLOCKED: '✗' };
+const CN = { OK: '签上了', ALREADY: '今天已签', OK_UNVERIFIED: '说成功但没回查上', READY: '待领', INACTIVE: '活动没开', NOT_APPLICABLE: '不适用（无签到）', NO_AUTH: '登录态失效', FAIL: '失败', BLOCKED: '签不了' };
 
 export function formatSignin(r) {
   if (!r || r.ok === false && !r.results) return '签到：没跑成 —— ' + (r && r.reason || '未知原因');

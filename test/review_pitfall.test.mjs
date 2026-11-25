@@ -19,8 +19,13 @@ process.env.ATWO_PITFALL = book;
 delete process.env.ATWO_NO_PITFALL;
 
 // 父审「无引文就判 REVISE」→ parseReview 得到 REVISE、理由里没有「文件:行」→ 降级为没结论
-const badReviewer = async () => ({ ok: true, addedText: 'VERDICT: REVISE\n理由：这一片的结论讲得太笼统，我觉得不行。\n' });
-const writer = async () => ({ ok: true, addedText: 'ANSWER:\n我改了 split.mjs 的聚类阈值。\nEVIDENCE:\n读了 lib/split.mjs。\n' });
+// 票必须是 parseReview 能认的形状（带 id 的 JSON），否则父审等于没给票，
+// 测出来的就是「没票」而不是「给了票但没引文」—— 这两件事结论完全不同。
+// 2026-11-25：这个文件此前一直靠「机械票也走 requireCitation」才绿，测的其实是另一条路径。
+const badReviewer = async () => ({ ok: true, addedText: '[{"id":"child-1","verdict":"REVISE","reason":"这一片的结论讲得太笼统，我觉得不行。"}]' });
+// 写手的答案必须有实质内容、且 EVIDENCE 带「文件:行」——否则机械闸门（stubAnswer / fileAnchor）
+// 会在父审之前判死，这个文件要测的「父审不带引文→降级+落坑」就永远走不到。
+const writer = async () => ({ ok: true, addedText: 'ANSWER:\n我把 split.mjs 的聚类阈值从 0.82 调到 0.75，并补了三条断言覆盖跨片 import 的情况。\nEVIDENCE:\nlib/split.mjs:151 那个函数就是 chunkTask，改动落在它的阈值常量上。\n' });
 
 const res = await runFanout({
   task: '核对 lib/durfmt.mjs 的注释是否够用，给结论。',

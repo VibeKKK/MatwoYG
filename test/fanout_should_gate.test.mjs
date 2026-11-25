@@ -46,7 +46,11 @@ t('无引文的 REVISE 降级为 none 并留 downgraded 标记', () => {
   assert.match(blk, /downgraded: 'revise-without-citation'/);
 });
 t('降级接线覆盖机械票与父审票', () => {
-  assert.match(run, /\[\.\.\.mech, \.\.\.partsReviews\]\.map\(requireCitation\)/);
+  // 守卫钉的是「谁经过 requireCitation」，不是括号排版。
+  // 2026-11-25 改归因时把两段式 [...mech, ...partsReviews.map(fn)] 合成了一段的 [...mech, ...partsReviews].map(...)，
+  // 排版断言当场红 —— 但它要守的性质没变：机械票自带 blockedBy、不进 requireCitation。
+  assert.match(run, /\.\.\.partsReviews\.map\(requireCitation\)|\.\.\.mech, \.\.\.partsReviews\]\.map/);
+  assert.match(run, /i < mech\.length/);
 });
 t('带引文的 REVISE 不被降级（真 REVISE 要能触发重做）', () => {
   const re = /[\w./-]+\.(?:mjs|js|cjs|ts|json|md|py|yml|yaml|txt)(?::\d+)?/;

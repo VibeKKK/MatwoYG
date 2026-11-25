@@ -611,17 +611,28 @@ loadBazaar(BAZAAR);
     // 双出口之一：把世界里的东西收成可交付产物。只观察，不改世界。
     // 判据三条：写进去了（账里有）、体积够（不是占位）、引用的东西在盘上真的存在。
     if (verb === 'harvest') {
-      const round = Number(flags.round || positional[1] || 0) || 0;
-      const rows = parseLedgerRows(readHistory(WORLD));
-      const readBy = readReads(WORLD);
-      const o = worldRoot(WORLD);
+      // 踩过：owta harvest <目录> 是把目录当成 round 的，世界永远取 OWTA_ROOT/HERE。
+      // 屏幕上照样打一屏产物，没人知道收的是哪个世界。所以这里两条：认位置参数当世界根（只认真的有 o/ledger 的目录），
+      // 并且把「收的是哪个世界」印出来 —— 命令必须说出它读了谁。
+      const rootArg = (() => {
+        const cand = [String(flags.root || '').trim(), String(positional[1] || '').trim()].filter(Boolean);
+        for (const c of cand) {
+          try { const abs = path.resolve(c); if (fs.existsSync(path.join(abs, 'o', 'ledger', 'history.log')) || fs.existsSync(path.join(abs, 'o'))) return abs; } catch {}
+        }
+        return null;
+      })();
+      const W = rootArg || WORLD;
+      const round = Number(flags.round || (rootArg ? 0 : positional[1]) || 0) || 0;
+      const rows = parseLedgerRows(readHistory(W));
+      const readBy = readReads(W);
+      const o = worldRoot(W);
       const readText = (rel) => { try { return fs.readFileSync(path.join(o, rel), "utf8"); } catch { return ""; } };
       // 引用的东西可能在世界上（o/ 里），也可能是仓库里的真代码 —— 两边都认。
       // 只认 o/ 会把「引用了 lib/world.mjs:164」这种最正常的产物判成引用不存在。
       const exists = (rel) => { try { return fs.existsSync(path.join(o, rel)) || fs.existsSync(path.join(HERE, rel)); } catch { return false; } };
       const manifest = buildManifest({ round, rows, readText, exists, readBy });
       const active = new Set(rows.filter((r) => r && r.by).map((r) => r.by));
-      const file = flags['dry'] ? null : writeManifest(WORLD, manifest);
+      const file = flags['dry'] ? null : writeManifest(W, manifest);
       const y = yieldOf(manifest, active.size);
       if (asJson) return out({ ok: true, exit: 0, file, yield: y, active: active.size, ...manifest }, true);
       process.stdout.write('产物 · 第 ' + round + ' 轮 · ' + manifest.totals.products + ' 份（有用 ' + manifest.totals.useful + '）· 产出率 ' + (y == null ? '—' : y) + String.fromCharCode(10));

@@ -29,8 +29,10 @@ function ok(cond, name) {
 // 2026-11-22 补登 signin（每日签到）。同一天同一个坑第二次：加动词忘了改这张表。
 const FROZEN = [
   'army', 'ask', 'attest', 'batch', 'blind', 'board', 'check', 'cost', 'diff', 'doctor', 'done',
-  'drain', 'edit', 'fanout', 'grant', 'truth', 'brief', 'inbox', 'gate', 'go', 'health', 'hooks', 'judge', 'landed', 'mode', 'models',
-  'new', 'patch', 'pitfall', 'pool', 'queue', 'raw', 'review', 'score', 'selfcheck',
+  // decide 与 offer 是 2026-11-25 加的：前者是决策层落盘，后者是任务投递入口。
+  // 这张表冻结的是「动词集合」，加动词就必须在这里留一行 —— 它红了才是它在工作。
+  'decide', 'drain', 'edit', 'fanout', 'grant', 'truth', 'brief', 'inbox', 'gate', 'go', 'health', 'hooks', 'judge', 'landed', 'mode', 'models', 'offer',
+  'new', 'patch', 'pitfall', 'pool', 'queue', 'raw', 'redloop', 'review', 'score', 'selfcheck',
   'should', 'signin', 'realbatch', 'dispatch', 'snapshot', 'spot', 'stage', 'state', 'stop', 'tail', 'tourney', 'triage', 'try',
 ];
 

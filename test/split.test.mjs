@@ -86,9 +86,13 @@ const ok = (c, m) => { if (c) { pass += 1; } else { fail += 1; console.log('  �
   const seen = [];
   const ask = async (prompt, opts = {}) => {
     seen.push({ tools: opts.tools, prompt });
-    return { ok: true, addedText: 'ANSWER: 本片逐项看完。\nEVIDENCE: lib/split.mjs:5 「export const MIN_UNITS_PER_CHUNK = 2;」', elapsedMs: 1 };
+    // 答案要有实质内容 + 反证段：assay 现在不受 --no-preGate 影响（它是 3ms 的机械判据，
+    // 省钱开关不该把它一起关掉）。夹具太薄会被它按「等于没答」拦下，父审就跑不到了。
+    return { ok: true, addedText: 'ANSWER: 本片逐项看完：lib/split.mjs:5 的 MIN_UNITS_PER_CHUNK 决定一片最少几个单元，把这四个文件按 import 依赖聚成两片即可。\nEVIDENCE: lib/split.mjs:5 「export const MIN_UNITS_PER_CHUNK = 2;」\nFALSIFY: 如果我错了，最可能错在 lib/split.mjs:212 的聚类阈值把 lib/gate.mjs 与 lib/lanes.mjs 分到了不同片。', elapsedMs: 1 };
   };
-  const res = await runFanout({ task: '审计 lib/split.mjs lib/gate.mjs lib/lanes.mjs lib/pregate.mjs', split: true, cwd: root, ask, timeoutMs: 5000, noPreGate: true, reviewChunk: 0 });
+  // 不带 noPreGate：这条要测的是「父审被调用且只读」，而 noPreGate 的语义就是「不送父审」。
+  // 2026-11-25：assay 改成不受 noPreGate 影响之后，这条夹具在 noPreGate 下永远测不到父审。
+  const res = await runFanout({ task: '审计 lib/split.mjs lib/gate.mjs lib/lanes.mjs lib/pregate.mjs', split: true, cwd: root, ask, timeoutMs: 5000, reviewChunk: 0, lanes: 'ollama' });
   const wantChunks = Math.min(DEFAULT_MAX_CHUNKS, (planSplit('审计 lib/split.mjs lib/gate.mjs lib/lanes.mjs lib/pregate.mjs', { cwd: root }).clusters || []).length);
   ok(res.split && res.split.chunks === wantChunks, '9 切 ' + wantChunks + ' 片，实得 ' + JSON.stringify(res.split));
   ok(res.children.length === wantChunks && res.children.every((c) => c.chunkLabel), '9b 每份产物都带 chunkLabel');

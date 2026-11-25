@@ -34,7 +34,7 @@ const ok = (c, m) => { if (c) pass += 1; else { fail += 1; console.log('  ✗ ' 
 // 2. 父审正常返回时不该被墙误杀
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atwo-cap2-'));
-  const ask = async (prompt) => (/审|审查|review/i.test(prompt) || /child-1/.test(prompt) ? { ok: true, addedText: '{"votes":[{"id":"child-1","verdict":"PASS","reason":"引文对得上"}]}' } : { ok: true, addedText: 'ANSWER: a\nEVIDENCE: x.mjs:1' });
+  const ask = async (prompt) => (/审|审查|review/i.test(prompt) || /child-1/.test(prompt) ? { ok: true, addedText: '{"votes":[{"id":"child-1","verdict":"PASS","reason":"引文对得上"}]}' } : { ok: true, addedText: 'ANSWER: 这个分支把错误码原样透传给调用方\nEVIDENCE: x.mjs:1' });
   const res = await runFanout({ task: '看 x.mjs', parts: 1, cwd: tmp, ask, reviewChunk: 0, speculativeResend: false, noPreGate: true });
   ok(res.summary.counts.PASS === 1, '2 正常父审不被墙误杀（PASS ' + res.summary.counts.PASS + '）');
   fs.rmSync(tmp, { recursive: true, force: true });

@@ -1,0 +1,65 @@
+{
+  "contract": "mg-signin-recipe/1",
+  "note": "一张表说完「每个软件今天能不能自动领」。加软件 = 加一条，不改代码。enabled=false 的必须写清卡在哪，绝不假装签上了。",
+  "lanes": [
+    {
+      "name": "buddy",
+      "label": "CodeBuddy（腾讯）",
+      "enabled": false,
+      "daily": null,
+      "baseUrl": "https://copilot.tencent.com",
+      "auth": {
+        "file": "C:/Users/kkk/.dsh/channel-pack/state.json",
+        "select": { "accounts": "provider=buddy" },
+        "field": "credentialRef",
+        "resolve": "env",
+        "source": "channel-pack/state.json 的 credentialRef 指向环境变量"
+      },
+      "endpoints": {},
+      "notes": "凭据已于 2026-11-23 15:34 到期；且日签端点未证实（已知只有 /v2/chat/completions）。",
+      "next": "重新登录 CodeBuddy 客户端拿新 token，再跑 signin probe buddy 找日签端点",
+      "candidates": ["/v2/user/info", "/v2/user/quota", "/v2/user/checkin", "/api/user/checkin", "/v2/checkin"]
+    },
+    {
+      "name": "doubao",
+      "label": "豆包（字节）",
+      "enabled": false,
+      "daily": null,
+      "baseUrl": "https://www.doubao.com",
+      "auth": { "file": null, "source": "无本地凭据：只有浏览器 cookie，未纳入 MG 通道表" },
+      "endpoints": {},
+      "notes": "不在 MG 通道表里（atwo lanes 无 doubao 凭据），等于没有可签的身份。",
+      "next": "先让它进通道表（拿到可复用 token），再来谈签到",
+      "candidates": ["/api/user/info", "/api/user/reward", "/api/signin"]
+    },
+    {
+      "name": "deepseek",
+      "label": "DeepSeek（API）",
+      "enabled": false,
+      "daily": null,
+      "baseUrl": "https://api.deepseek.com",
+      "auth": { "file": "C:/Users/kkk/.dsh/deepseek.key", "field": null, "resolve": "raw", "source": "付费 key，无每日签到制度" },
+      "endpoints": {},
+      "notes": "按 token 计费的 API，没有签到活动 —— 这一条应该永远是 NOT_APPLICABLE，不是 BLOCKED。",
+      "next": null,
+      "notApplicable": true
+    },
+    {
+      "name": "ollama",
+      "label": "本地 ollama",
+      "enabled": false,
+      "daily": null,
+      "baseUrl": "http://127.0.0.1:11434",
+      "auth": { "file": null, "source": "本机服务，无账号" },
+      "endpoints": {},
+      "notes": "本机推理服务，既没有账号也没有额度可领。",
+      "next": null,
+      "notApplicable": true
+    }
+  ],
+  "coveredByCode": [
+    { "name": "trae", "label": "TRAE 国内版", "daily": 200, "why": "专用 provider（本地解密 storage.json）" },
+    { "name": "qoder", "label": "Qoder / Qwen Work CN", "daily": null, "why": "专用 provider（读客户端缓存）" },
+    { "name": "workbuddy", "label": "WorkBuddy 国际版", "daily": 200, "why": "专用 provider（需 CDP 9224，当前 BLOCKED）" }
+  ]
+}

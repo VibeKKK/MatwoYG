@@ -56,7 +56,7 @@ const ok = (c, m) => { if (c) { pass += 1; } else { fail += 1; console.log('  �
       if (reviewCalls === 2) return { ok: true, addedText: '', elapsedMs: 1 }; // 第二片返回空
       return { ok: true, addedText: '[{"id":"child-1","verdict":"PASS","reason":"ok"},{"id":"child-2","verdict":"PASS","reason":"ok"},{"id":"child-3","verdict":"PASS","reason":"ok"}]', elapsedMs: 1 };
     }
-    return { ok: true, addedText: 'ANSWER: ok\nEVIDENCE: lib/split.mjs:5', elapsedMs: 1 };
+    return { ok: true, addedText: 'ANSWER: 切分按字节数做负载均衡，重排后每组体积接近\nEVIDENCE: lib/split.mjs:5', elapsedMs: 1 };
   };
   const res = await runFanout({ task: '统计 lib/*.mjs', parts: 6, cwd: root, ask, timeoutMs: 5000, noPreGate: true });
   const byId = Object.fromEntries(res.reviews.map((r) => [r.id, r]));

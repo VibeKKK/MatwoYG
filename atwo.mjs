@@ -15,7 +15,7 @@ import { signinAll, formatSignin } from './signin/index.mjs';
 import { checkDrifts, formatDrifts } from './lib/drift.mjs';
 import { auditBatch, formatRealBatch } from './lib/real-batch.mjs';
 import { run as runDispatch, formatDispatch, tablePath as dispatchTablePath, pickRun, formatPick } from './lib/dispatch-cli.mjs';
-import { engines as adapterEngines, sniff as adapterSniff, unify as adapterUnify, formatView as adapterFormatView, challengeAll as adapterChallengeAll, emit as adapterEmit, formatChallenge as adapterFormatChallenge, formatHandoff as adapterFormatHandoff } from './lib/adapter.mjs';
+import { engines as adapterEngines, sniff as adapterSniff, unify as adapterUnify, formatView as adapterFormatView, challengeAll as adapterChallengeAll, emit as adapterEmit, formatChallenge as adapterFormatChallenge, formatHandoff as adapterFormatHandoff, submit as adapterSubmit, formatReceipt as adapterFormatReceipt } from './lib/adapter.mjs';
 import { indexOf as artifactIndexOf, writeIndex as artifactWriteIndex, formatIndex as artifactFormatIndex } from './lib/artifact-index.mjs';
 import { toRows as queryToRows, queryTables, formatQuery as queryFormat, sqlHint as querySqlHint } from './lib/index-query.mjs';
 import * as COUNCIL from './lib/council-cli.mjs';
@@ -37,7 +37,10 @@ import { quotaRecord, appendQuota } from './lib/quota-log.mjs';
 import { selfLanded, detectTarget } from './lib/land.mjs';
 import { makeFanoutVerb } from './lib/fanout-cli.mjs';
 import { makePatchVerb } from './lib/patch-cli.mjs';
+// done --fix 要自己派补丁：patch 动词那条路是给人敲的，收工回头这条要在进程内直接调。
+import { runPatch, formatPatchResult } from './lib/writeback.mjs';
 import { makeDrainVerb } from './lib/inbox-cli.mjs';
+import { offerTask, formatOffer } from './lib/offer.mjs';
 import { makeTourneyVerb } from './lib/tourney-cli.mjs';
 import { makeEditVerb } from './lib/edit-cli.mjs';
 import { makeStageVerb } from './lib/stage-cli.mjs';
@@ -61,6 +64,7 @@ import * as LANDED from './lib/landed.mjs';
 import { detectEnvironment, quickSelfCheck } from './lib/bootstrap.mjs';
 import { probeReviewers, formatProbes } from './lib/reviewer-probe.mjs';
 import { shouldDelegate, formatShould } from './lib/should.mjs';
+import { runRedloop as RED_LOOP, formatRedloop as RED_FORMAT } from './lib/redloop.mjs';
 import { runGate, formatGate, formatGateBrief, acceptTargets } from './lib/gate.mjs';
 import { judgeOutcome, formatOutcome, exitForOutcome, judgeStall, pruneLanes } from './lib/outcome.mjs';
 import { checkCircuit, recordCircuit } from './lib/circuit.mjs';
@@ -75,6 +79,7 @@ import * as GRANTS from './lib/grants-cli.mjs';
 import * as TRUTH from './lib/truth-cli.mjs';
 import { makeTruthVerb } from './lib/truth-verb.mjs';
 import * as BRIEF from './lib/brief-cli.mjs';
+import * as DECIDE from './lib/decision.mjs';
 import { makeSpotVerb } from './lib/spot-cli.mjs';
 import { shouldSpot, pickSpot, runSpot, recordSpot, checkRoute } from './lib/spotcheck.mjs';
 import { routeTask as routeTaskOf } from './lib/swarm.mjs';
@@ -1397,7 +1402,7 @@ async function cmdDiff(args) {
  *   1. check 不通过就不许结 —— 「做完了」不能靠嘴说，得靠验
  *   2. 状态只改 task.json 一处 —— 不在别处存副本，避免两处不一致
  */
-function cmdDone(args) {
+async function cmdDone(args) {
   const force = args.includes('--force');
   const yes = args.includes('--yes');
   const iTask = args.indexOf('--task');
@@ -1446,9 +1451,38 @@ function cmdDone(args) {
     console.log(formatGateBrief(g));
     if (!g.ok) {
       const red = g.steps.filter((s) => !s.ok);
+      // 判红回头（2026-11-25）：以前这里只拒绝结项 —— 红点打完就丢了，修不修、按什么修全靠人重读一遍闸门。
+      // --fix 时不再重跑一次闸门（全量测试一轮 500s，只会算出同一个红点），
+      // 直接把这份结果当第一轮，红点原文当任务派出去，改完自动复诊。
+      if (args.includes('--fix')) {
+        const lane = String(takeOpt(args, '--lane').val || 'codebuddy').trim() || 'codebuddy';
+        // targets 在下面的 else 分支里才算，这里重新算一份：谁该被验收由 acceptTargets 判。
+        const fixTargets = acceptTargets({ cwd: HERE, relatedFiles: t.relatedFiles });
+        console.log('');
+        console.log('── 带红点回头（--fix，通道 ' + lane + '）──');
+        let ask = null;
+        try { ask = await resolveAsk(lane); } catch (e) { ask = null; }
+        if (!ask) {
+          console.log('  ! 拿不到 ' + lane + ' 的通道，退成只出任务书（不派活）。');
+        }
+        const dispatch = ask ? async (task) => {
+          const pr = await runPatch({ cwd: HERE, task, ask, lane, parts: 1, timeoutMs: 900000 });
+          console.log(formatPatchResult(pr).split('\n').map((x) => '  ' + x).join('\n'));
+          return { ok: pr.ok, note: String((pr.parts && pr.parts[0] && pr.parts[0].reason) || '').slice(0, 200) };
+        } : null;
+        const rr = RED_LOOP({ cwd: HERE, skipTests: false, files: fixTargets, firstGate: g, dispatch, rounds: 2 });
+        console.log(RED_FORMAT(rr));
+        if (!rr.green) {
+          return die(['回头跑完仍没过（' + rr.stopReason + '），不结项：', '', rr.next].join('\n'), EXIT.accept);
+        }
+        console.log('  回头之后闸门绿了 —— 继续收工流程。');
+      } else {
       console.log('');
       return die(['闸门没全过，不许结：', '', ...red.map((s) => '  ✗ ' + s.name + '：' + String(s.detail || '').slice(0, 200)), '',
-        '单跑一步：node atwo.mjs gate', '确实要硬结：atwo done --force'].join('\n'), EXIT.accept);
+        '单跑一步：node atwo.mjs gate',
+        '带红点回头：atwo done --fix --lane codebuddy（红点原文当任务重派，改完自动复诊）',
+        '确实要硬结：atwo done --force'].join('\n'), EXIT.accept);
+      }
     }
   }
 
@@ -1819,6 +1853,27 @@ if (JSON_MODE) {
 
 const cmdFanout = makeFanoutVerb({ EXIT, RESULT, HERE, die, activeTask });
 const cmdPatch = makePatchVerb({ EXIT, RESULT, HERE, die });
+// 投递：把一句话变成 drain 认得的纸。它不派活 —— 派活的是计划任务，这里只负责「有人能往里放」。
+function cmdOffer(args = [], R = RESULT) {
+  const { val: laneRaw, rest: r1 } = takeOpt(args, '--lane');
+  const { val: kindRaw, rest: r2 } = takeOpt(r1, '--kind');
+  const { val: idRaw, rest: r3 } = takeOpt(r2, '--id');
+  const report = r3.includes('--report');
+  const task = r3.filter((a) => !a.startsWith('--')).join(' ').trim();
+  const r = offerTask(HERE, { task, kind: kindRaw || 'patch', lane: laneRaw || null, report, id: idRaw || null });
+  R.data = r;
+  if (!r.ok) {
+    return die([
+      '✗ ' + r.reason,
+      '',
+      '用法：atwo offer "<一句话要改什么>" [--lane ollama] [--id 名字]',
+      '      atwo offer "" --kind gate        （gate 不需要任务文本，就是把闸门跑一遍）',
+    ].join(String.fromCharCode(10)), r.exit || EXIT.usage);
+  }
+  console.log(formatOffer(r));
+  return EXIT.ok;
+}
+
 const cmdDrain = makeDrainVerb({ EXIT, RESULT, HERE, die });
 const cmdTourney = makeTourneyVerb({ EXIT, RESULT, HERE, die });
 const cmdEdit = makeEditVerb({ EXIT, RESULT, HERE, die });
@@ -2054,6 +2109,25 @@ const cmdSignin = async (args = [], RESULT = { data: {} }) => {
   };
   const only = opt('--only');
   const statusOnly = args.includes('--status');
+  // --probe <通道>：对一个「签不了」的通道逐条试它的候选端点，只发 GET，不领不改状态。
+  // 存在的意义：把 BLOCKED 变成可用的 recipe —— 猜端点不该靠人肉开 DevTools。
+  const probeName = opt('--probe');
+  if (probeName) {
+    const { loadRecipes, probeRecipe } = await import('./signin/providers/generic.mjs');
+    const doc = loadRecipes(HERE);
+    const rec = doc.lanes.find((x) => x.name === probeName);
+    if (!rec) {
+      console.log('不认识的通道：' + probeName + '（表里可探：' + doc.lanes.map((x) => x.name).join(',') + '）');
+      return EXIT.usage;
+    }
+    const out = await probeRecipe(rec);
+    if (JSON_MODE) RESULT.data.probe = out;
+    console.log('探测 ' + rec.label + '（' + (rec.baseUrl || '') + '）');
+    console.log('  凭据：' + (out.token.via ? '有（' + out.token.via + '）' : '没有 —— ' + out.token.why));
+    if (!out.rows.length) console.log('  表里没有 candidates，先往 signin/recipes.json 里加几条路径');
+    for (const row of out.rows) console.log('  ' + String(row.status || 'ERR').padStart(3) + '  ' + row.path + '  ' + row.hint);
+    return EXIT.ok;
+  }
   const r = await signinAll(HERE, { only, statusOnly });
   if (r.ok === false && !r.results) {
     console.log('签到：' + r.reason);
@@ -2120,6 +2194,24 @@ const cmdRealBatch = (args = [], RESULT = { data: {} }) => {
 // dispatch：中间适配层 —— 只算配比，不执行配比。
 // 依据只吃 external/measured 的观测；self 自报的一律不进权重。
 // 今天的外部真值是 0，所以它会自己报降级 —— 那不是故障，那是当前真实状态。
+// 红点回头。缺省只诊断 + 出任务书：一个会自己改文件的环，缺省就该是关着的。
+const cmdRedloop = async (args = [], RESULT = { data: {} }) => {
+  const opt = (name) => {
+    const i = args.indexOf(name);
+    if (i < 0) return null;
+    const v = args[i + 1];
+    return v && !v.startsWith('--') ? v : null;
+  };
+  const rounds = Number(opt('--rounds')) || undefined;
+  const apply = args.includes('--apply');
+  const skipTests = !args.includes('--with-tests');
+  const files = opt('--files') ? String(opt('--files')).split(',').map((x) => x.trim()).filter(Boolean) : undefined;
+  const dispatch = apply ? ((task) => { const r = run('node', ['atwo.mjs', 'patch', task], HERE, 900000); return { ok: r.code === 0, ms: null, note: (r.out || '').slice(-400) }; }) : null;
+  const r = RED_LOOP({ cwd: HERE, rounds, skipTests, files, dispatch });
+  RESULT.data.redloop = r;
+  if (!JSON_MODE) process.stdout.write(RED_FORMAT(r) + String.fromCharCode(10));
+  return r.green ? EXIT.ok : EXIT.accept;
+};
 const cmdDispatch = async (args = [], RESULT = { data: {} }) => {
   const opt = (name) => {
     const i = args.indexOf(name);
@@ -2191,6 +2283,15 @@ const cmdDispatch = async (args = [], RESULT = { data: {} }) => {
     }
     if (c.refused) return EXIT.accept;
     return r.ok ? EXIT.ok : EXIT.accept;
+  }
+  // 向上游提交：把「收进来 + 质问」的结果写成一张回执（收下 / 收下有保留 / 退回）。
+  // 有回执才叫提交 —— 没有回执的交付只是把东西扔出去，上游没法说『为什么不收』。
+  const submitDir = opt('--submit');
+  if (submitDir) {
+    const rc = adapterSubmit(submitDir);
+    RESULT.data.receipt = rc;
+    if (!JSON_MODE) process.stdout.write(adapterFormatReceipt(rc) + String.fromCharCode(10));
+    return rc.verdict === 'accepted' ? EXIT.ok : EXIT.accept;
   }
   const viewSpec = opt('--view');
   if (viewSpec) {
@@ -2324,7 +2425,43 @@ const cmdBrief = (args = [], RESULT = { data: {} }) => {
   process.stdout.write(BRIEF.formatBrief(b) + String.fromCharCode(10));
   return EXIT.ok;
 };
-const table = { doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, brief: cmdBrief, raw: cmdRaw };
+const cmdDecide = (args = [], RESULT = { data: {} }) => {
+  const a = args || [];
+  const FLAGS = new Set(['--pick', '--why', '--basis', '--reject', '--supersedes', '--by', '--limit']);
+  // 值本身可能是 -- 开头（比如 --pick --inline-files）：只在值恰好是另一个已知开关时才当缺值。
+  const take = (name) => { const i = a.indexOf(name); if (i < 0) return null; const v = a[i + 1]; if (v == null) return null; return FLAGS.has(String(v)) || String(v).startsWith('--list') ? null : String(v); };
+  const takes = (name) => { const out = []; for (let i = 0; i < a.length; i += 1) { if (a[i] === name && a[i + 1] != null && !String(a[i + 1]).startsWith('--')) out.push(String(a[i + 1])); } return out; };
+  const pos = [];
+  for (let i = 0; i < a.length; i += 1) {
+    if (FLAGS.has(String(a[i]))) { i += 1; continue; }
+    if (!String(a[i]).startsWith('--')) pos.push(String(a[i]));
+  }
+  if (a.includes('--list') || (!pos.length && !a.some((x) => FLAGS.has(String(x))))) {
+    const l = DECIDE.list(HERE, { limit: Number(take('--limit')) || 10 });
+    RESULT.data.decisions = l;
+    if (JSON_MODE) { return EXIT.ok; }
+    process.stdout.write(DECIDE.formatList(l) + String.fromCharCode(10));
+    return EXIT.ok;
+  }
+  const basisRaw = take('--basis') || '';
+  const cut = basisRaw.indexOf(':');
+  const basis = cut < 0 ? { kind: basisRaw, ref: '' } : { kind: basisRaw.slice(0, cut), ref: basisRaw.slice(cut + 1) };
+  const rejected = takes('--reject').map((x) => {
+    const k = x.indexOf(':');
+    return k < 0 ? { option: x, why: '' } : { option: x.slice(0, k), why: x.slice(k + 1) };
+  });
+  const r = DECIDE.record(HERE, {
+    title: pos.join(' '), picked: take('--pick'), why: take('--why'), basis, rejected,
+    supersedes: take('--supersedes'), by: take('--by') || 'ai',
+  });
+  RESULT.data.decision = r;
+  if (!r.ok) { if (!JSON_MODE) process.stderr.write('记不下：' + r.reason + String.fromCharCode(10)); return r.exit || EXIT.usage; }
+  if (JSON_MODE) return EXIT.ok;
+  process.stdout.write(DECIDE.formatRecord(r) + String.fromCharCode(10));
+  return EXIT.ok;
+};
+
+const table = { doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {
