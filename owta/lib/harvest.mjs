@@ -12,13 +12,19 @@ import path from 'node:path';
 export const HARVEST_CONTRACT = 'owta-harvest/1';
 const REF_RE = /([\w@./-]+\.(?:mjs|js|cjs|ts|json|md|py|yml|yaml|txt|html))(?::(\d+))?/g;
 
-// 这些不是产物：公告板是话、账本是痕、锁是占位、land 是世界的题面。
+// 这些不是产物：公告板是话、账本是痕、锁是占位。
+// land/ 曾经也在这里（「地是世界的题面」），2026-11-25 实测推翻了这条：世界里 70 份
+// write 全部落在 land/ 下（地是个体唯一能写字的地方），把它排除等于出货口不认自家货 ——
+// 扫 70 个世界 6,079 次动作，产出清单 0 份。地的容器属性由 `land/` 目录本身承担，
+// 里面写下的字是产物。
+//
+// 注意 products 与 useful 是两个门槛，别混：products = 写下来了；useful = 引用核得过
+// 且被别人读过。放开 land/ 只会让 products 从 0 变真有，useful 仍要求「有人读过」。
 const NOT_PRODUCT = [
   /(^|\/)board\//,
   /(^|\/)ledger\//,
   /(^|\/)\.task\.json$/,
   /\.lock$/,
-  /(^|\/)land\//,
 ];
 
 export const MIN_BYTES = 24;

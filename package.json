@@ -55,6 +55,11 @@
     "eval:check": "node eval/run.mjs --selftest",
     "list": "node orchestra.mjs list",
     "health": "node orchestra.mjs health",
-    "db": "node store.mjs dbs"
+    "db": "node store.mjs dbs",
+    "caretaker:plan": "node caretaker/caretaker.mjs plan",
+    "caretaker:fix": "node caretaker/caretaker.mjs fix",
+    "caretaker:pr": "node caretaker/caretaker.mjs pr",
+    "caretaker:report": "node caretaker/caretaker.mjs report",
+    "test:caretaker": "node caretaker/test/caretaker.test.mjs && node caretaker/test/caretaker_fix.test.mjs && node caretaker/test/caretaker_pr.test.mjs"
   }
 }

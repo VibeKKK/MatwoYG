@@ -1,0 +1,19 @@
+{
+  "contract": "atwo-grants/1",
+  "version": 2,
+  "owner": "YG",
+  "defaults": {
+    "partsMax": 8,
+    "costUsdPerDay": 5,
+    "allowWrite": false,
+    "allowRun": false,
+    "lanes": [
+      "ollama",
+      "codebuddy",
+      "workbuddy",
+      "trae"
+    ],
+    "until": "2026-12-31"
+  },
+  "grants": {}
+}

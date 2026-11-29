@@ -8,31 +8,31 @@
   },
   "candidates": [
     {
-      "who": "owta-evolve-g2",
+      "who": "owta-evolve-g1",
       "file": "D:\\ai project\\ai team work\\dispatch\\cand-owta-blindspots.mjs",
       "unit": "lib/blindspots.mjs",
       "mech": {
         "compile": true,
         "test": true,
-        "ext": true
+        "ext": false
       },
       "tri": {
-        "value": 13,
-        "confidence": 1
+        "value": 11,
+        "confidence": 0.846
       },
       "meter": {
-        "verified": 13,
-        "wallMs": 24700,
-        "tokens": 24167,
-        "bytes": 5082,
+        "verified": 11,
+        "wallMs": 12200,
+        "tokens": 13208,
+        "bytes": 5005,
         "deps": 0
       },
       "attest": {
-        "hash": "e9019571704785ed22916f53ac4e4018a2218678338a449104604f2701720db0",
+        "hash": "6cea7eb61ab655496094d811c4a3842b01249f714e4145ce18a13bcbc99a1364",
         "ok": true
       },
       "judge": {
-        "passed": 13,
+        "passed": 11,
         "total": 13,
         "fail": []
       }

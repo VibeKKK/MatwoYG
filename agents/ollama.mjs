@@ -67,7 +67,14 @@ export async function askOllama(prompt, opts = {}) {
     stream: false,
     // qwen3 是思考模型：不关 think 会把 num_predict 全花在 thinking 上、response 返回空串。
     think: false,
-    options: { num_predict: opts.numPredict ?? 1200, temperature: opts.temperature ?? 0.3 },
+    options: (() => {
+      const o0 = { num_predict: opts.numPredict ?? 1200, temperature: opts.temperature ?? 0.3 };
+      // 2026-11-24：可复现性实测的前提。世界种子本来只固定了「谁先动」，
+      // 模型侧一直没种子 —— 同参数两世界必然发散，TVD 就永远测不出 0。
+      // 只在调用方显式给 seed 时才传：不给就保持原来的随机采样，别把真实实验也钉死。
+      if (opts.seed != null) o0.seed = Math.abs(Math.floor(Number(opts.seed))) % 2147483647;
+      return o0;
+    })(),
   };
   if (opts.system) body.system = opts.system;
   const r = await req('/api/generate', body, timeoutMs);

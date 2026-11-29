@@ -144,3 +144,51 @@ gen 0 best=0.05  gen 1 best=1  ascend 0.95  gradient gradient  beat true  21.9s
 
 > 1 代满分 + 基线被打平 = **先怀疑语义丢失，再怀疑运气**。
 > 回装前至少要有一样东西是「照着原始实现写出来的行为断言」，而不是「被重新实现的同一批用例」。
+
+## 第 5 条：外部判据（用别人的测试当判官，2026-11-23）
+
+自家测试能写到什么程度，取决于你有多懂这套代码；要量「别人认不认」，得拿别人的仓库。
+
+`lib/external.mjs` 的用法（以 undici 为例）：
+
+```bash
+# 1. 选一个单元 + 它自己的测试
+#    _external/undici/lib/util/timers.js  ← 被 _external/undici/test/timers.js 判
+# 2. 造题（把单元、测试、仓库内闭包、package.json、node_modules 一起搬进隔离目录）
+node quarry.mjs external --repo "D:/ai project/ai team work/_external/undici" \
+  --unit lib/util/timers.js --test test/timers.js --dir work/undici-timers
+# 3. 用 owta 进化
+node ../owta/evolve.mjs --demand "work/undici-timers/demand.json" --gens 4 --pop 2 \
+  --lane deepseek --no-bank
+```
+
+### 四个坑（每一个都会让分数静默变成 0）
+
+1. **judge 必须吐失败用例名**。`owta/lib/evolve.mjs` 从 `j.fail` 取病例拼进 prompt；只给
+   `{"passed","total"}` 的话模型只能看到「6/14」这一个数字，四代不会再涨。
+2. **judge 的输出必须是「尾部一行干净 JSON」**。`evolve` 早先用 `/\{[^{}]*"passed"[^{}]*\}/`
+   抓，一旦输出里带 `fail` 数组或 `detail` 对象（有嵌套大括号）就抓不到 → 所有候选记 0 分，
+   而且跑得飞快（31 秒）——「跑得异常快 + 全 0」就是这个 bug 的指纹。
+3. **种子必须由 `require()` 取真实导出名**。用正则解析 `module.exports = { … }` 时，只要那段
+   夹了 JSDoc 注释或空行就会抓成空集，种子变成 `module.exports = {  }`（64 B）；模型不知道
+   要导出什么，自己发明 API，判官直接 `TypeError: timers.setTimeout is not a function` → 0/14。
+4. **分母是固定的**（`demand.json` 的 `judge.cases`），不是 `pass+fail`。后者在「套件中途崩」
+   时会算成 `3/9 = 0.33`，比真实的 `3/14 = 0.21` 虚高。
+
+### 真实水平（undici `test/timers.js`，14 条断言）
+
+| 对象 | 分数 |
+|---|---|
+| 原版实现 | 14/14 |
+| 空壳种子 | 0/14 |
+| 第 0 代（首次变异产物） | 2/14 = 0.143 |
+| 第 1 代 | 6/14 = 0.429 |
+| 最好产物（4 代内） | **7/14 = 0.5**，之后三代不动 |
+
+失分全在 `FastTimer` 语义簇：`_idleStart` 的建立与清空、`clear`/`refresh`、`TICK_MS` 增量、
+超长延时（>1e3 ms）走 tick 链。**形状对了、语义没对**——这正是「自己写判据看不出来」的那类缺陷。
+
+还有一条隐藏契约值得一提：`test/timers.js` 先 `FakeTimers.install()`（第 7 行）再
+`require('../lib/util/timers')`（第 9 行），所以被测单元**必须用全局 `setTimeout`**；
+一旦在模块顶层捕获 `require('perf_hooks').performance`，就永远走不到 fake clock，长延时用例全挂。
+这类「运行环境契约」现在要人读测试才知道，还没自动化。

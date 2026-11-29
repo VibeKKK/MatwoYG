@@ -36,7 +36,7 @@ owta 那张表不在这个目录：`owta/lib/reason-tests.mjs`（`OWTA_TESTS` + 
 ## 怎么接一个新来源
 
 ```js
-import { toClaim, assay, V } from './assay/index.mjs';
+import { toClaim, assay, V } from './index.mjs';
 
 const a = assay(toClaim({ id: 'x', source: '哪里来的', text: 原文 }));
 // a.verdict: PASS / REVISE / UNSURE
@@ -47,7 +47,7 @@ const a = assay(toClaim({ id: 'x', source: '哪里来的', text: 原文 }));
 自己领域有专属锚，就带一张表进来：
 
 ```js
-import { runTests } from './assay/tests.mjs';
+import { runTests } from './tests.mjs';
 runTests(claim, { tests: MY_TESTS });   // 不传 tests 就用 atwo 那张
 ```
 

@@ -154,6 +154,22 @@ test/                  130+ 个测试文件 · 一条命令跑 130+ 项（发现
 docs/decisions/         每处设计为什么这么定（30+ 篇）
 ```
 
+## 守仓人（caretaker）：给真实仓库产「值得改一行」的候选
+
+它不改别人的仓库，只在自己克隆的副本里找**机械可解**的缺陷，并把能改的写成 PR 草稿。
+
+```bash
+npm run caretaker:plan   -- --repo undici   # 扫：悬空示例 / 变异缺口 / 无用依赖
+npm run caretaker:fix    -- --repo mg       # 提案：解析出唯一目标才动手（加 --apply 才落盘，先备份）
+npm run caretaker:pr     -- --repo mg       # 写 PR 草稿 → caretaker/prs/<repo>-<时间戳>.md
+npm run caretaker:report                     # 日报 → caretaker/report/<date>.md
+npm run test:caretaker                       # 68 项判据（plan 26 / fix 22 / pr+report 20）
+```
+
+三条硬约束：只动本地克隆；每条改动必须能复查（改完立刻重扫同一条，归零才算通过）；**尺子不动**——测试/规格类文件判 `ruler-touched` 直接拒，避免「改题交差」。
+
+`pr` 草稿里的「影响面」来自 `graft impact`；取不到就如实写「取不到」，不编造一个数字。
+
 ## 测试
 
 ```bash

@@ -84,7 +84,7 @@ it('同输入两次结果完全一致（可复算，不是随机）', () => {
   const a = shouldDelegate('把 lib/ 下 12 个文件的 import 统一改成 ESM');
   const b = shouldDelegate('把 lib/ 下 12 个文件的 import 统一改成 ESM');
   assert.deepEqual(a, b);
-  assert.equal(a.contract, 'atwo-should/1');
+  assert.equal(a.contract, 'atwo-should/2');
 });
 
 it('人读版给出结论 + 判据 + 代价，不是一句话营销', () => {
@@ -178,7 +178,7 @@ it('atwo should --json 是合法 JSON 且带 verdict', () => {
   assert.equal(r.status, 0);
   const j = JSON.parse(r.stdout);
   assert.equal(j.data.verdict, 'delegate');
-  assert.equal(j.data.contract, 'atwo-should/1');
+  assert.equal(j.data.contract, 'atwo-should/2');
 });
 
 it('atwo gate --no-tests 能跑到终态（0 或 4 都算跑通）', () => {

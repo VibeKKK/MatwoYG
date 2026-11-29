@@ -485,6 +485,12 @@ export async function liveDecide(root, agentId, lane, opts) {
   if (!def) throw new Error('没有这条通道：' + lane);
   const snap = worldSnapshot(root, agentId, o.tail || 6);
   const prompt = buildPrompt(snap, { slots: o.slots, note: o.note, persona: o.persona || personaOf(o.personas, agentId) });
+  // 2026-11-24：可复现性实测需要看见「到底喂了什么」。两世界同种子仍发散时，
+  // 唯一能分清「采样不稳」还是「提示词不同」的办法就是把 prompt 落盘比对。
+  // 只在显式给路径时写，日常跑一分钱不多花。
+  if (process.env.OWTA_DUMP_PROMPT) {
+    try { fs.appendFileSync(process.env.OWTA_DUMP_PROMPT, JSON.stringify({ agentId, lane, prompt }) + NL, 'utf8'); } catch { /* 落盘失败不该影响这一轮 */ }
+  }
   if (o.dry) return { dry: true, prompt, lane };
   const t0 = Date.now();
   // 通道会自己出错（回合用尽、登录失效、网关 5xx）。它出错是这一轮的事，

@@ -11,10 +11,12 @@ import {
   pairOf, unitCost, advantage, allocateFamily, allocate, killCheck,
   formatDispatch, TIERS, DEFAULT_WEIGHTS, DISPATCH_CONTRACT,
 } from '../lib/dispatch.mjs';
-import { readTable, gather, tablePath } from '../lib/dispatch-cli.mjs';
+import { readTable, gather, tablePath, collectTruth } from '../lib/dispatch-cli.mjs';
 import { judge, CUT } from '../vm/judge.mjs';
 
 const deps = { judge, cut: CUT };
+// 每个用例一个干净根：这些断言要看「盘上有什么」，共用目录会互相污染。
+const tmpRoot = () => fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-'));
 const obs = (family, tool, o = {}) => ({
   family, tool, task: o.task || 't1',
   wallMs: o.wallMs ?? 1000, tokens: o.tokens ?? 1000,
@@ -179,4 +181,231 @@ test('源码守卫：阈值不许写进代码，也不许有 IO / 随机 / 时�
 
 test('契约标识可被外部引用', () => {
   assert.equal(DISPATCH_CONTRACT, 'atwo-dispatch/1');
+});
+test('批次号归一：目录名 20261123-120000 与 taskId 20261123120000 必须认成同一批', () => {
+  const root = tmpRoot();
+  const bd = path.join(root, '.atw', 'fanout', '20261123-120000');
+  fs.mkdirSync(path.join(root, 'lib'), { recursive: true });
+  // 用真正的 dispatch.mjs 当被引文件：check() 要拿盘上的文本去对「它说的」和「盘上的」是否一致。
+  fs.copyFileSync(new URL('../lib/dispatch.mjs', import.meta.url), path.join(root, 'lib', 'dispatch.mjs'));
+  fs.mkdirSync(bd, { recursive: true });
+  fs.writeFileSync(path.join(bd, 'child-1.md'), [
+    'ANSWER:',
+    'lib/dispatch.mjs 里 pairOf 把同 family 同 task 的两条观测配成一对，另一条不配对就丢弃。',
+    '',
+    'EVIDENCE:',
+    '- lib/dispatch.mjs:60 — 这里就是 pairOf',
+    '',
+    'FALSIFY:',
+    '如果我数错行，位置会整体偏 1',
+  ].join(String.fromCharCode(10)));
+  fs.mkdirSync(path.join(root, 'memory'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'memory', 'cost.jsonl'), JSON.stringify({
+    kind: 'fanout-child', taskId: '20261123120000', ms: 5000, tokensIn: 100, tokensOut: 50, source: 'measured',
+  }) + String.fromCharCode(10));
+  const t = collectTruth(root, {});
+  // 归一后必须认成同一批：否则「这批花了多少」与「这批产出了什么」永远对不上账。
+  assert.ok(t.seen.has('20261123120000'), '批次要被扫到');
+  // 至于真值是不是 0，那是产物的问题，不是连线的问题 —— 这里不假装 verified>0。
+  const g = gather(root, {});
+  assert.equal(g.observations.filter((o) => o.tool === 'atwo').length, 1);
+  assert.ok(g.gaps.some((s) => /一条断言都核不动/.test(s)), '认得这批、但没有真值 —— 要如实说');
+  assert.ok(!g.gaps.some((s) => /批次号在 \.atw\/fanout 里找不到/.test(s)), '认出来了就不许说找不到');
+});
+test('批次在盘上但产物核不动 → 报「有代价没真值」，不报「对不上账」', () => {
+  const root = tmpRoot();
+  const bd = path.join(root, '.atw', 'fanout', '20261123-130000');
+  fs.mkdirSync(bd, { recursive: true });
+  fs.writeFileSync(path.join(bd, 'child-1.md'), 'ANSWER: 我觉得挺好的' + String.fromCharCode(10));
+  fs.mkdirSync(path.join(root, 'memory'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'memory', 'cost.jsonl'), JSON.stringify({
+    kind: 'fanout-child', taskId: '20261123-130000', ms: 5000, tokensIn: 100, tokensOut: 50, source: 'measured',
+  }) + String.fromCharCode(10));
+  const g = gather(root, {});
+  assert.ok(g.gaps.some((s) => /一条断言都核不动/.test(s)), '要给出「有代价没真值」');
+  assert.ok(!g.gaps.some((s) => /批次号在 \.atw\/fanout 里找不到/.test(s)), '批次找得到时不许说找不到');
+});
+
+test('owta 侧代价账：读 <root>/o/ledger/cost.jsonl，clueRight 当真值，token 如实记 0', () => {
+  const root = tmpRoot();
+  const w = tmpRoot();
+  fs.mkdirSync(path.join(w, 'o', 'ledger'), { recursive: true });
+  fs.writeFileSync(path.join(w, 'o', 'ledger', 'cost.jsonl'), [
+    JSON.stringify({ round: 1, wallMs: 900, actions: 3, clueRight: 1 }),
+    JSON.stringify({ round: 2, wallMs: 800, actions: 4, clueRight: 0 }),
+  ].join(String.fromCharCode(10)));
+  const g = gather(root, { owtaRoot: w });
+  const owta = g.observations.filter((o) => o.tool === 'owta');
+  assert.equal(owta.length, 2);
+  assert.equal(owta[0].verified, 1, 'clueRight 就是真值代理');
+  assert.equal(owta[0].tokens, 0, 'owta 不采 token，如实记 0 而不是猜一个');
+  assert.ok(g.gaps.some((s) => /owta 侧 token 未采/.test(s)), '如实记 0 就必须在降级里点名');
+});
+
+test('两个世界跑的不是同一件事，任务键必须带世界名（不许跨世界直接配对）', () => {
+  const root = tmpRoot();
+  const a = tmpRoot();
+  const b = tmpRoot();
+  for (const w of [a, b]) {
+    fs.mkdirSync(path.join(w, 'o', 'ledger'), { recursive: true });
+    fs.writeFileSync(path.join(w, 'o', 'ledger', 'cost.jsonl'), JSON.stringify({ round: 1, wallMs: 500, actions: 2, clueRight: 1 }) + String.fromCharCode(10));
+  }
+  const ga = gather(root, { owtaRoot: a }).observations.filter((o) => o.tool === 'owta');
+  const gb = gather(root, { owtaRoot: b }).observations.filter((o) => o.tool === 'owta');
+  assert.notEqual(ga[0].task, gb[0].task, '世界不同，任务键必须不同');
+  assert.equal(pairOf([...ga, ...gb]).length, 0, '跨世界不许配成对');
+});
+// ─── 选择与整合（2026-11-23 用户补的第三件事）─────────────────────────────────
+// 这些断言守的不是「函数能跑」，是四条底线：缺数据不许读成通过 / mech 才有否决权 /
+// tri 只定方向 / 绝不缝合源码、绝不票数平均。
+import {
+  sectorFacts, blockedBy, judgeVerified, rankCandidates, tryCompose, arbitrate,
+  formatPick, CANDIDATE_CONTRACT,
+} from '../lib/dispatch.mjs';
+
+const cand = (who, o = {}) => ({
+  who, file: o.file || 'lib/x.mjs',
+  // unit 缺省回落到 file：同一份文件 = 同一个单元。要模拟「不同单元」必须显式传。
+  ...(o.unit ? { unit: o.unit } : {}),
+  mech: o.mech || { compile: true, test: true, ext: true },
+  tri: o.tri || { value: 1, confidence: 0.99 },
+  meter: o.meter || { verified: 5, wallMs: 1000, tokens: 1000, bytes: 500 },
+  attest: o.attest || { hash: 'h-' + who, ok: true },
+});
+const SELFCHECK = { ref: 1, stub: 0 };
+
+test('缺字段是 unknown，不许被读成通过', () => {
+  const f = sectorFacts({ who: 'atwo', file: 'a', mech: {}, meter: {} });
+  assert.equal(f.mech.compile, undefined);
+  assert.equal(f.mech.test, undefined);
+  assert.equal(f.attest.ok, undefined);
+  assert.equal(blockedBy(f, {}), null, 'unknown 不淘汰，但也不等于通过');
+  assert.equal(JSON.stringify(f).includes('"compile":true'), false, '缺就是缺，不许补 true');
+});
+
+test('判官自检不过时，外部判官没有否决权', () => {
+  const f = sectorFacts(cand('atwo', { mech: { compile: true, test: true, ext: false } }));
+  assert.equal(blockedBy(f, {}), null, '没自检 → ext 只排序不淘汰');
+  assert.equal(blockedBy(f, { judgeSelfcheck: { ref: 1, stub: 1 } }), null, '空壳拿不到 0 分 = 判官坏了');
+  assert.equal(blockedBy(f, { judgeSelfcheck: { ref: 1, stub: 1 } }), null, '判官分不出好坏（gap=0）→ 不许淘汰');
+  assert.equal(blockedBy(f, { judgeSelfcheck: SELFCHECK }), 'mech:ext', '自检过了才有否决权');
+  // 判据是「分得清」，不是「空壳必须 0 分」：种子带真实导出后能拿 2/14，那是合理的。
+  assert.equal(judgeVerified(SELFCHECK), true);
+  assert.equal(judgeVerified({ ref: 1, stub: 0.143 }), true, '14/14 vs 2/14 → gap 0.857，可用');
+  assert.equal(judgeVerified({ ref: 1, stub: 0.95 }), false, 'gap 0.05 → 判官形同虚设');
+  assert.equal(judgeVerified({ ref: 0.8, stub: 0 }), false, '参考实现都拿不到满分 → 判官坏了');
+  assert.equal(judgeVerified({ ref: 1, stub: 0.143 }, { minGap: 0.9 }), false, '门槛可被契约收紧');
+});
+
+test('编译/测试不过直接淘汰，三值机救不回来', () => {
+  const f = sectorFacts(cand('owta', { mech: { compile: false, test: true, ext: true } }));
+  assert.equal(blockedBy(f, { judgeSelfcheck: SELFCHECK }), 'mech:compile');
+  const r = rankCandidates([cand('owta', { mech: { compile: false } }), cand('atwo')], { judgeSelfcheck: SELFCHECK });
+  assert.equal(r.pick, 'atwo');
+  assert.equal(r.rejected[0].sector, 'mech');
+});
+
+test('择优按 verified 排序，且不把两边的分数加起来', () => {
+  const r = rankCandidates([
+    cand('atwo', { meter: { verified: 7, wallMs: 1000, tokens: 1000, bytes: 900 } }),
+    cand('owta', { meter: { verified: 6, wallMs: 1000, tokens: 1000, bytes: 400 } }),
+  ], { judgeSelfcheck: SELFCHECK });
+  assert.equal(r.pick, 'atwo');
+  assert.equal(r.ordered.length, 2);
+  assert.equal(r.ordered[0].verified, 7);
+  assert.equal(r.ordered[1].verified, 6);
+  assert.equal(r.degraded.includes('tie'), false);
+});
+
+test('完全同分时报 tie 并说清是按字节数拆的', () => {
+  const r = rankCandidates([
+    cand('atwo', { meter: { verified: 5, wallMs: 1000, tokens: 1000, bytes: 400 } }),
+    cand('owta', { meter: { verified: 5, wallMs: 1000, tokens: 1000, bytes: 400 } }),
+  ], { judgeSelfcheck: SELFCHECK });
+  assert.equal(r.degraded.includes('tie'), true);
+});
+
+test('没有「有结论」的三值时降级，不假装有方向', () => {
+  const r = rankCandidates([cand('atwo', { tri: { value: -1, confidence: 0.4 } })], { judgeSelfcheck: SELFCHECK });
+  assert.equal(r.degraded.includes('tri-undecided'), true);
+  assert.equal(r.pick, 'atwo', '仍要给出去，但要说清楚这是判不了');
+});
+
+test('整合：同文件分数不同 → 选高者，不拼', () => {
+  const c = tryCompose(
+    cand('atwo', { meter: { verified: 7, wallMs: 1, tokens: 1, bytes: 100 } }),
+    cand('owta', { meter: { verified: 6, wallMs: 1, tokens: 1, bytes: 900 } }),
+    { judgeSelfcheck: SELFCHECK },
+  );
+  assert.equal(c.accepted, false);
+  assert.match(c.reason, /不拼/);
+});
+
+test('整合：同文件同分 → 只保留一份，源码不缝合', () => {
+  const c = tryCompose(
+    cand('atwo', { meter: { verified: 5, wallMs: 1, tokens: 1, bytes: 900 } }),
+    cand('owta', { meter: { verified: 5, wallMs: 1, tokens: 1, bytes: 400 } }),
+    { judgeSelfcheck: SELFCHECK },
+  );
+  assert.equal(c.accepted, true);
+  assert.equal(c.mode, 'one-side');
+  assert.equal(c.keep, 'owta');
+  assert.equal(c.suture, false);
+});
+
+test('整合：不同单元 → 允许拼，但必须重跑扇区', () => {
+  const c = tryCompose(
+    cand('atwo', { file: 'lib/a.mjs', unit: 'lib/a.mjs' }),
+    cand('owta', { file: 'lib/b.mjs', unit: 'lib/b.mjs' }),
+    { judgeSelfcheck: SELFCHECK },
+  );
+  assert.equal(c.accepted, true);
+  assert.equal(c.mode, 'join');
+  assert.equal(c.rescore, 'required');
+});
+
+test('整合：有一侧机械扇区没过就整单拒绝', () => {
+  const c = tryCompose(
+    cand('atwo', { file: 'lib/a.mjs', unit: 'lib/a.mjs', mech: { compile: false } }),
+    cand('owta', { file: 'lib/b.mjs', unit: 'lib/b.mjs' }),
+    { judgeSelfcheck: SELFCHECK },
+  );
+  assert.equal(c.accepted, false);
+  assert.match(c.reason, /机械扇区没过/);
+});
+
+test('整合：同一个单元的两份实现，哪怕路径不同也不许拼', () => {
+  const c = tryCompose(
+    cand('atwo', { file: 'a-impl.mjs', unit: 'lib/util/timers.js' }),
+    cand('owta', { file: 'b-impl.mjs', unit: 'lib/util/timers.js' }),
+    { judgeSelfcheck: SELFCHECK },
+  );
+  assert.equal(c.accepted, true, '同分同单元 → 允许「留一份」');
+  assert.equal(c.mode, 'one-side');
+  assert.equal(c.suture, false);
+});
+
+test('缺 unit 时拒绝拼（不知道是不是同一件事，就不许合）', () => {
+  const c = tryCompose(
+    { who: 'atwo', mech: { compile: true, test: true }, meter: { verified: 5, bytes: 10 } },
+    { who: 'owta', mech: { compile: true, test: true }, meter: { verified: 5, bytes: 20 } },
+    { judgeSelfcheck: SELFCHECK },
+  );
+  assert.equal(c.accepted, false);
+  assert.match(c.reason, /缺 unit/);
+});
+
+test('arbitrate 同时给择优与整合建议，且带契约名', () => {
+  const r = arbitrate([cand('atwo', { file: 'lib/a.mjs' }), cand('owta', { file: 'lib/b.mjs' })], { judgeSelfcheck: SELFCHECK });
+  assert.equal(r.contract, CANDIDATE_CONTRACT);
+  assert.ok(r.pick);
+  assert.equal(r.compose.length, 1);
+  assert.ok(formatPick(r).startsWith('[择优]'));
+});
+
+test('一个候选都没有时给 no-candidates，而不是编一个赢家', () => {
+  const r = rankCandidates([], { judgeSelfcheck: SELFCHECK });
+  assert.equal(r.ok, false);
+  assert.equal(r.pick, null);
+  assert.deepEqual(r.degraded, ['no-candidates']);
 });

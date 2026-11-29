@@ -8,6 +8,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { makeWorld, ensureAgent, readVital, writeVital, setBellyCap, GENES, readHistory, loadLand, loadMarket, loadEconomy, loadBazaar, loadReasonJudge } from './lib/world.mjs';
+import * as COSTLOG from './lib/costlog.mjs';
 import { mulberry32, liveOneTurn } from './lib/fake-agent.mjs';
 import { detAct } from './lib/det-lane.mjs';
 import { acquire, slotStatus, nextRound, openSlots, DEFAULT_CAPACITY } from './lib/slots.mjs';
@@ -44,6 +45,15 @@ const seed = Number(arg('seed', 20261119));
 // 两个入口对「世界在哪」有不同答案，结果 --live 实验全写进了仓库里的世界（那里还有我 born 的测试个体），
 // 实验跑完读到的是一锅混账。同一台机器上不许有两个世界根。
 const root = arg('root', process.env.OWTA_ROOT || HERE);
+// 2026-11-24：seed 从来不落盘 —— 事后没人知道这个世界是用哪个种子跑出来的，
+// 于是「同参数跑两次该得同一个分布」这句可复现性主张，第三方永远没法验。
+// 中间适配层（matwoyg）一读就报这个 gap，所以在这里补上：开跑前先钉种子。
+// 落盘失败不该挡住世界，所以包起来。
+try {
+  fs.mkdirSync(path.join(root, '.swarm'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.swarm', 'seed.json'), JSON.stringify({ seed, agents: nAgents, rounds, lane: arg('lane', 'fake'), at: new Date().toISOString() }) + '\n');
+  fs.writeFileSync(path.join(root, '.swarm', 'seed'), String(seed) + '\n');
+} catch { /* 落盘失败不该挡住世界 */ }
 const live = has('live');
 // 第三条腿：确定性个体。不烧通道，按收益算账 —— 唯一能跑到 20 人 50 轮的那条。
 // 它不假装像人；它回答的是「机制在有理性参与者时转不转」。像不像，归真通道那几条腿管。
@@ -166,6 +176,15 @@ if (quotaN > 0) {
 }
 const rnd = mulberry32(seed);
 
+/** 由世界种子派生「某人某轮」的固定采样种子：同 seed 两世界得到同一串数字。
+ *  不用 Math.random 也不用 Date：可复现性要求它必须是纯函数。 */
+function seedOf(base, id, round) {
+  let h = 2166136261;
+  const s = String(id);
+  for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return ((base >>> 0) ^ (h >>> 0) ^ Math.imul(round + 1, 7919)) >>> 0;
+}
+
 const ids = [];
 for (let i = 0; i < nAgents; i += 1) {
   const id = 'ag' + i;
@@ -200,6 +219,7 @@ const pool = procsN > 1 ? startPool({ procs: procsN }) : null;
 if (pool) console.log('[多进程] ' + formatPool(pool) + ' · 每轮把「问」摊给它们，落地仍在主进程串行');
 
 for (let r = 0; r < rounds; r += 1) {
+  const roundT0 = Date.now();
   // 每轮先让时间往前走一步：到期该烂的地烂掉，该转可见的早就靠 visibleAt 自动生效。
   // 放在人行动之前 —— 个体这一轮看到的世界，必须是这一轮结算之后的世界。
   if (rotGraceN > 0) {
@@ -233,14 +253,14 @@ for (let r = 0; r < rounds; r += 1) {
     let decided;
     if (pool) {
       // procs 个进程 × 每个进程内 concN 路 = 真并发数。
-      const raw = await pool.runBatch({ root, items: plan.map((p) => ({ id: p.id, lane: p.lane, opts: { maxTurns: 30, persona: p.persona } })), conc: concN });
+      const raw = await pool.runBatch({ root, items: plan.map((p) => ({ id: p.id, lane: p.lane, opts: { maxTurns: 30, persona: p.persona, seed: seedOf(seed, p.id, r) } })), conc: concN });
       decided = raw.map((m, i) => (m && m.ok)
         ? { id: plan[i].id, lane: plan[i].lane, review: plan[i].review, d: m.d, workerMs: m.workerMs }
         : { id: plan[i].id, lane: plan[i].lane, d: { ok: false, reason: 'worker 报错：' + ((m && m.err) || '空回包') } });
     } else {
       decided = await poolMap(plan, concN, async (p) => {
         try {
-          return { id: p.id, lane: p.lane, review: p.review, d: await liveDecide(root, p.id, p.lane, { maxTurns: 30, persona: p.persona }) };
+          return { id: p.id, lane: p.lane, review: p.review, d: await liveDecide(root, p.id, p.lane, { maxTurns: 30, persona: p.persona, seed: seedOf(seed, p.id, r) }) };
         } catch (e) {
           return { id: p.id, lane: p.lane, d: { ok: false, reason: '这一轮自己崩了：' + String(e && e.message ? e.message : e).slice(0, 300) } };
         }
@@ -298,6 +318,13 @@ for (let r = 0; r < rounds; r += 1) {
   // 于是 mindread 永远显示「没人预测过别人」，哪怕真有人押过。功能没接上，被伪装成没有数据。
   MIND.settle(root, r + 1, parseLedgerRows(readHistory(root)));
   const rows = parseLedgerRows(readHistory(root));
+  // 本轮增量：history 是累计的，整表数会把前几轮的答案算进这一轮。
+  // history 的 round 是 0-based（首轮记 0），这里的循环变量 r 也是 0-based —— 直接比 r，别写成 r+1。
+  const thisRound = rows.filter((x) => Number(x.round) === r);
+  const roundClueRight = thisRound.filter((x) => x.action === 'answer' && x.right === true && x.target).length;
+  try {
+    COSTLOG.appendRound(root, { round: r + 1, wallMs: Date.now() - roundT0, actions: thisRound.length, clueRight: roundClueRight });
+  } catch { /* 记账失败不能把一轮的世界跑挂 */ }
   perRound.push({
     round: r + 1,
     slots: { free: sl.free, starved: sl.starved, starvationRate: sl.starvationRate },

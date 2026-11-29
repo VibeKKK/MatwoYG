@@ -155,6 +155,71 @@ t('源码守卫：先 status 后 claim；body 带 req_source', () => {
   assert.ok(/x-device-id/.test(s) && /Cloud-IDE-JWT/.test(s));
 });
 
-console.log(''); 
+
+t('qoder 通道在真表里，且 meta 说得出额度与凭据来源', () => {
+  const q = byName('qoder');
+  assert.ok(q, 'qoder 必须登记进 PROVIDERS');
+  assert.equal(q.meta.daily, 100);
+  assert.ok(/auth\.v1\.dat/.test(q.meta.credSource), '凭据来源要写清是哪个文件');
+});
+
+t('qoder 缺 cosy 机器头时必须是 BLOCKED 并给出抓取命令，不是 FAIL 也不是假装成功', async () => {
+  const q = await import('../signin/providers/qoder.mjs');
+  const c = q.loadCosy();
+  if (c.err) {
+    assert.ok(/qoder-cosy-grab/.test(c.err), '报错里必须带抓取脚本名，否则读的人不知道去哪补');
+    const r = await q.checkin({ statusOnly: true });
+    assert.equal(r.state, 'BLOCKED');
+  } else {
+    assert.ok(c.cosy['cosy-machinetoken'] && c.cosy['cosy-machinecode'], '有缓存就必须七件齐全');
+  }
+});
+
+t('源码守卫：qoder 只在 CLAIM_BENEFIT 上打 claim，且回查在 claim 之后', () => {
+  const s = fs.readFileSync(new URL('../signin/providers/qoder.mjs', import.meta.url), 'utf8');
+  assert.ok(/CLAIM_BENEFIT/.test(s), 'VIEW_DETAILS 那种活动不该被当签到');
+  assert.ok(s.indexOf('/campaigns') < s.indexOf('/claim'), '先查活动列表再领');
+  assert.ok(/cosy-machinetoken/.test(s) && /gateway\.qoder\.com\.cn/.test(s), '缺机器头或写错 host 都恒空/401');
+  assert.ok(/claimStatus === 'CLAIMED'/.test(s), '回查必须按 CLAIMED 判到账');
+});
+
+t('qoder 机器头只许最小集：Referer / Origin 一旦出现，活动列表恒空', () => {
+  const s = fs.readFileSync(new URL('../signin/providers/qoder.mjs', import.meta.url), 'utf8');
+  const raw = s.slice(s.indexOf('function headers('), s.indexOf('export function refreshedToday'));
+  // 只判代码，不判注释：注释里要点名这两个头，留着才有下一个人看得懂为什么删。
+  const body = raw.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.ok(!/[Rr]eferer/.test(body), 'headers 里不能有 Referer（实测带它服务端走另一条分支返回 0 条活动）');
+  assert.ok(!/Origin/.test(body), 'headers 里不能有 Origin（同上）');
+  assert.ok(/Cosy-ClientType/.test(body) && /Cosy-MachineToken/.test(body), '客户端身份与机器头是服务端下发活动的前提');
+});
+
+t('活动刷新按 UTC+8 10:00 判，不是按自然日', async () => {
+  const q = await import('../signin/providers/qoder.mjs');
+  assert.equal(q.refreshedToday(Date.parse('2026-11-23T01:59:00Z')), false, '09:59 UTC+8 还没刷新');
+  assert.equal(q.refreshedToday(Date.parse('2026-11-23T02:00:00Z')), true, '10:00 UTC+8 整点就算刷新了');
+  assert.equal(q.refreshedToday(Date.parse('2026-11-23T00:30:00Z')), false, '08:30 UTC+8 看到的是昨天那一轮');
+});
+
+t('claim 只认 CLAIMABLE，不靠 CLAIMED 反推', async () => {
+  const q = await import('../signin/providers/qoder.mjs');
+  const list = [
+    { actionType: 'CLAIM_BENEFIT', claimStatus: 'CLAIMED' },
+    { actionType: 'VIEW_DETAILS', claimStatus: 'CLAIMABLE' },
+    { actionType: 'CLAIM_BENEFIT', claimStatus: 'CLAIMABLE' },
+  ];
+  const got = q.claimable(list);
+  assert.equal(got.length, 1, '只有第三条可领：已领的不算，看详情的不算');
+  assert.equal(got[0].actionType, 'CLAIM_BENEFIT');
+});
+
+t('机器身份优先 runtime-info.exe，缓存只是兜底', async () => {
+  const q = await import('../signin/providers/qoder.mjs');
+  const exe = q.findRuntimeInfoExe();
+  if (!exe) return;
+  const id = q.machineIdentity();
+  assert.ok(id && id.token && id.token.length > 20, '解析不出机器 token 说明 exe 协议变了');
+  assert.ok(id.type && id.type.length > 4, '类型头也必须有');
+});
+console.log('');
 console.log((bad ? '✗ ' : '✓ ') + 'signin：' + (n - bad) + '/' + n + ' 通过');
 process.exit(bad ? 1 : 0);

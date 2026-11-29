@@ -107,15 +107,27 @@ docs/decisions/evidence/
 # 这两块是本地实验仓（QUARRY 采石场 / OWTA 世界），不是 atwo 的一部分。
 # quarry 的源码入库（它是可复用的工具），但 work/ 里全是挖矿产物与坏样本、_probe/ 是临时补丁，
 # 进 change-set 会让 patch 的语法闸误判 —— 只排除这两块。
-# owta 仍在别人频繁改动中，先整体排除。
 quarry/work/
 quarry/_probe/
 quarry/**/*.bak*
 # owta 已入库（2026-11-23）：源码保留，运行时产物仍排除
 owta/.arena/
 owta/o/
+# 证词链是跟着仓库走的运行时状态（atwo truth / witness 写它），不是源码
+.ground/
 owta/out/
 owta/_probe/
 owta/node_modules/
 owta/**/*.bak*
 owta/demo/metrics/
+# 运行时产物 / 外部下载缓存（2026-11-29 第二次提交时排除）
+_external/
+caretaker/work/
+.atw/probe-*.mjs
+.atw/scan-real-batch.mjs
+.atw/redloop/
+memory/.mine-day
+memory/.mine-gate-test
+memory/.signin-day
+memory/.signin-tries
+dispatch/mines-ledger.jsonl
