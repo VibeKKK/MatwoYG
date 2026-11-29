@@ -246,3 +246,42 @@ _两份分数不必相同 —— 历史不会重演，但每一步的存稿（`.
 | 2026-11-22T16-02-27 | 按 test/ 里的测试重写 lib/util/… | 0.0% → 0.0% | 否 | 4/8 | `.arena/history/runs/run-2026-11-22T16-02-27-按-test-里的测试重写-lib-util-timers-js-测试不能改-函.md` |
 | 2026-11-22T16-09-15 | 按 test/ 里的测试重写 lib/util/… | 14.3% → 50.0% | 否 | 4/8 | `.arena/history/runs/run-2026-11-22T16-09-15-按-test-里的测试重写-lib-util-timers-js-测试不能改-函.md` |
 | 2026-11-22T16-14-36 | 按 test/ 里的测试重写 lib/util/… | 14.3% → 42.9% | 否 | 4/8 | `.arena/history/runs/run-2026-11-22T16-14-36-按-test-里的测试重写-lib-util-timers-js-测试不能改-函.md` |
+| 2026-11-23T09-09-23 | 写一个 ES module 文件，导出函数 f(… | 40.0% → 100.0% | 是 | 3/12 | `.arena/history/runs/run-2026-11-23T09-09-23-写一个-ES-module-文件-导出函数-f-n-返回-1-2-n-n-是非负.md` |
+| 2026-11-23T09-12-32 | 实现 verify-change 的汇总纯函数 … | 0.0% → 100.0% | 是 | 3/6 | `.arena/history/runs/run-2026-11-23T09-12-32-实现-verify-change-的汇总纯函数-f-entries-把-通过外部.md` |
+| 2026-11-23T12-26-35 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 0.0% | 否 | 3/6 | `.arena/history/runs/run-2026-11-23T12-26-35-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T12-28-23 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 0.0% | 否 | 3/6 | `.arena/history/runs/run-2026-11-23T12-28-23-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T12-29-41 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 0.0% | 否 | 3/6 | `.arena/history/runs/run-2026-11-23T12-29-41-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T12-33-23 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 0.0% | 否 | 2/2 | `.arena/history/runs/run-2026-11-23T12-33-23-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T12-37-39 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 100.0% | 是 | 3/6 | `.arena/history/runs/run-2026-11-23T12-37-39-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T16-08-02 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-23T16-08-02-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T16-09-02 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-23T16-09-02-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T16-26-06 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-23T16-26-06-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T16-26-52 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-23T16-26-52-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T16-29-34 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-23T16-29-34-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T16-30-15 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-23T16-30-15-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T16-30-44 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 83.3% | 否 | 2/4 | `.arena/history/runs/run-2026-11-23T16-30-44-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T16-31-18 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-23T16-31-18-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T16-32-24 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-23T16-32-24-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T16-34-48 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-23T16-34-48-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T16-36-05 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 83.3% | 否 | 2/4 | `.arena/history/runs/run-2026-11-23T16-36-05-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T16-37-50 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 83.3% | 否 | 2/4 | `.arena/history/runs/run-2026-11-23T16-37-50-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T16-40-30 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-23T16-40-30-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-23T16-41-07 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 83.3% | 否 | 2/4 | `.arena/history/runs/run-2026-11-23T16-41-07-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-24T15-49-23 | 实现 lib/supervise.mjs 里的 … | 0.0% → 86.4% | 否 | 2/4 | `.arena/history/runs/run-2026-11-24T15-49-23-实现-lib-supervise-mjs-里的-parseLines-progr.md` |
+| 2026-11-24T16-11-55 | 实现 lib/supervise.mjs 里的 … | 0.0% → 95.5% | 否 | 3/6 | `.arena/history/runs/run-2026-11-24T16-11-55-实现-lib-supervise-mjs-里的-parseLines-progr.md` |
+| 2026-11-24T16-14-01 | 实现 lib/blindspots.mjs 里的… | 0.0% → 100.0% | 是 | 3/6 | `.arena/history/runs/run-2026-11-24T16-14-01-实现-lib-blindspots-mjs-里的-CATEGORIES-clas.md` |
+| 2026-11-24T16-49-27 | 实现 HTTP 日期解析函数 `parseHtt… | 0.0% → 83.3% | 否 | 2/4 | `.arena/history/runs/run-2026-11-24T16-49-27-实现-HTTP-日期解析函数-parseHttpDate-str-CommonJ.md` |
+| 2026-11-24T17-00-49 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-24T17-00-49-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-25T16-37-17 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-25T16-37-17-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-25T16-38-18 | 实现 lib/blindspots.mjs 里的… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-25T16-38-18-实现-lib-blindspots-mjs-里的-CATEGORIES-clas.md` |
+| 2026-11-26T09-27-27 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-26T09-27-27-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-26T09-28-49 | 实现 lib/apispec.mjs 里的 pa… | 0.0% → 90.0% | 否 | 2/4 | `.arena/history/runs/run-2026-11-26T09-28-49-实现-lib-apispec-mjs-里的-parseExports-valid.md` |
+| 2026-11-26T09-28-56 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-26T09-28-56-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-26T09-29-23 | 实现 lib/apispec.mjs 里的 pa… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-26T09-29-23-实现-lib-apispec-mjs-里的-parseExports-valid.md` |
+| 2026-11-26T09-31-32 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-26T09-31-32-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-26T09-32-25 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-26T09-32-25-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-26T09-33-00 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-26T09-33-00-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-26T09-33-07 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-26T09-33-07-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-28T04-32-36 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-28T04-32-36-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-28T04-52-12 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-28T04-52-12-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-28T04-53-47 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-28T04-53-47-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |

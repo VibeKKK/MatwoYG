@@ -10,7 +10,9 @@
 // 只有「空壳过不了、现实现能满分」的题才值得烧预算。
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   MINE_CONTRACT, shouldMine, summarizeMined, formatMineReport,
@@ -44,6 +46,13 @@ const doSmelt = has('smelt');
 const maxTokens = Number(flag('max-tokens', 0)) || 0;
 const maxMinutes = Number(flag('max-minutes', 0)) || 0;
 const unitsFrom = flag('units-from', '');
+// 吞吐：--jobs N 把矿分片给 N 个子进程同时挖（每个子进程独立 OWTA_ROOT，账本回主库）。
+// 默认 1 = 老的串行路径，一行行为都不变。
+const jobs = Math.max(1, Number(flag('jobs', 1)) || 1);
+// 内部用：子进程把 rows 写到这里，父进程合并（人不该手填）。
+const rowsOut = flag('rows-out', '');
+const noAssayCache = has('no-assay-cache');
+const noAssayCacheAny = has('assay-cache-any');
 // 夜班一键（2026-11-25）：不给名单时自己去仓库里挑 —— 让「跑哪些矿」不再由人拍。
 const autoN = Number(flag('auto', 0)) || 0;
 if (autoN > 0 && !units.length) {
@@ -74,7 +83,8 @@ function log(msg) { process.stdout.write(msg + NL); }
 function warn(msg) { process.stderr.write(msg + NL); }
 
 if (!units.length) {
-  log('用法：node owta/mine.mjs --units <id1,id2> [--repo <dir>] [--gens 2] [--pop 2] [--lane deepseek] [--out dispatch] [--min-cases 1] [--dry-run]');
+  log('用法：node owta/mine.mjs [--units <id1,id2>] [--auto N] [--jobs N] [--repo <dir>] [--gens 2] [--pop 2] [--lane deepseek,qoder] [--out dispatch] [--min-cases 1] [--smelt] [--max-tokens N] [--max-minutes N] [--dry-run]');
+  log('  --auto N   不给名单时自己从 seam 里挑 N 座矿；--jobs N  分 N 路并行（各用独立 OWTA_ROOT，账本回主库）');
   process.exit(2);
 }
 
@@ -83,7 +93,76 @@ const rows = [];
 const startedAt = Date.now();
 const cum = { wallMs: 0, tokens: 0 };
 
-for (const id of units) {
+// ---- 并行挖矿 ---------------------------------------------------------------
+// 为什么用「spawn 自己」而不是进程内池：每座矿的主体是三个 spawnSync 子命令
+// （carve / assay / evolve），进程内并发只能等它们各自阻塞，真正的墙钟时间被
+// execFileSync 串起来。分片给 N 个进程、每个进程仍然串行内部命令，才是真的并行。
+// 风险点只有一个：`<OWTA_ROOT>/.arena` 里的 lineage / score-cache / cost 会抢写，
+// 所以每路给独立 OWTA_ROOT，跑完再把账本追加回主库。
+let fanned = 0;
+if (jobs > 1 && !dryRun && !rowsOut && units.length > 1) {
+  const groups = [];
+  for (let i = 0; i < jobs; i++) {
+    const g = units.filter((_, k) => k % jobs === i);
+    if (g.length) groups.push(g);
+  }
+  if (groups.length > 1) {
+    log('并行挖矿：' + groups.length + ' 路 → ' + groups.map((g) => g.length).join('+') + ' 座'
+      + '（每路独立 OWTA_ROOT，账本回主库）');
+    const tFan = Date.now();
+    const kids = groups.map((g, i) => {
+      const rowsFile = path.join(os.tmpdir(), 'mine-rows-' + process.pid + '-' + i + '.json');
+      const arena = path.join(os.tmpdir(), 'owta-arena-' + process.pid + '-' + i);
+      const args = [process.argv[1], '--units', g.join(','), '--repo', repo,
+        '--gens', String(gens), '--pop', String(pop), '--lane', lane,
+        '--out', outDir, '--min-cases', String(minCases),
+        '--jobs', '1', '--rows-out', rowsFile];
+      if (doSmelt) args.push('--smelt');
+      if (has('full-smelt')) args.push('--full-smelt');
+      if (maxTokens) args.push('--max-tokens', String(maxTokens));
+      if (maxMinutes) args.push('--max-minutes', String(maxMinutes));
+      return { i, rowsFile, arena, args };
+    });
+    const settled = kids.map((k) => new Promise((resolve) => {
+      const p = spawn(process.execPath, k.args, {
+        cwd: ROOT, env: { ...process.env, OWTA_ROOT: k.arena }, stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let out = '';
+      let err = '';
+      p.stdout.on('data', (d) => { out += d; });
+      p.stderr.on('data', (d) => { err += d; });
+      p.on('close', (code) => resolve({ ...k, code: Number(code), out, err }));
+    }));
+    const done = await Promise.all(settled);
+    for (const r of done) {
+      // 子进程的 token 账写在它自己的 arena 里；不追加回来，这几千 token 就等于没花过。
+      const sub = path.join(r.arena, '.arena', 'cost.jsonl');
+      if (fs.existsSync(sub)) fs.appendFileSync(path.join(HERE, '.arena', 'cost.jsonl'), fs.readFileSync(sub));
+      if (fs.existsSync(r.rowsFile)) {
+        try {
+          const part = JSON.parse(fs.readFileSync(r.rowsFile, 'utf8'));
+          if (Array.isArray(part)) rows.push(...part);
+        } catch { log('! 第 ' + r.i + ' 路的 rows 读不出来，跳过'); }
+        try { fs.rmSync(r.rowsFile, { force: true }); } catch { /* 临时文件，删不掉不算错 */ }
+      }
+      if (r.code !== 0 && r.code !== 1) {
+        const tail = (r.err || r.out).trim().split(NL).slice(-2).join(' / ');
+        log('! 第 ' + r.i + ' 路退出码 ' + r.code + (tail ? '：' + tail : ''));
+      }
+    }
+    rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    for (const r of rows) {
+      cum.wallMs += Number(r.wallMs) || 0;
+      cum.tokens += Number(r.tokens) || 0;
+    }
+    const serialMs = rows.reduce((a, r) => a + (Number(r.wallMs) || 0), 0);
+    log('并行用时 ' + Math.round((Date.now() - tFan) / 1000) + 's（各路内部耗时之和 '
+      + Math.round(serialMs / 1000) + 's）');
+    fanned = 1;
+  }
+}
+
+for (const id of (fanned ? [] : units)) {
   // 预算闸：到顶就带理由收工，不点下一座矿（默认不限）。
   const bud = budgetExceeded(cum, { maxMinutes, maxTokens });
   if (bud.stop) {
@@ -106,12 +185,39 @@ for (const id of units) {
   }
 
   // 2) assay —— 判官可信吗、空壳拿几分、现实现拿几分
-  const a = runCmd(process.execPath, [QUARRY, 'assay', id, '--repo', repo, '--json'], ROOT, 600000);
+  // 这一步是整条流水线里最贵的（本地跑实现与空壳两遍真实测试，约 100–140s/座），
+  // 而它的答案对「同一个 commit + 同一个单元」是常量。所以按 <repo 的 HEAD sha, id> 缓存：
+  // 代码没动就直接复用，动了自然失效。--no-assay-cache 可强制重算。
+  const assayCachePath = path.join(workDir, '.assay-cache.json');
+  const revOut = runCmd('git', ['-C', repo, 'rev-parse', 'HEAD'], ROOT, 30000);
+  const rev = revOut.code === 0 ? String(revOut.out || '').trim() : '';
+  // 脏工作树会让「同一个 HEAD」不再等于「同一份代码」。默认保守：树脏就不用缓存
+  // （否则我刚改完 lib/*.mjs 却拿到旧分数，那是比慢更糟的错）。
+  // 明知道自己在干什么时可以 --assay-cache-any 忽略脏标记。
+  const dirtyOut = runCmd('git', ['-C', repo, 'status', '--porcelain'], ROOT, 60000);
+  const treeDirty = dirtyOut.code === 0 && String(dirtyOut.out || '').trim() !== '';
+  const cacheKey = rev ? rev + ':' + (noAssayCacheAny ? 'any' : (treeDirty ? 'dirty' : 'clean')) + ':' + id : '';
   let assay = null;
-  try {
-    const jsonStart = a.out.indexOf('{');
-    assay = jsonStart >= 0 ? JSON.parse(a.out.slice(jsonStart)) : null;
-  } catch { assay = null; }
+  let assayFrom = 'run';
+  if (!noAssayCache && !(treeDirty && !noAssayCacheAny) && cacheKey) {
+    try {
+      const c = JSON.parse(fs.readFileSync(assayCachePath, 'utf8'));
+      if (c && c.key === cacheKey && c.assay) { assay = c.assay; assayFrom = 'cache'; }
+    } catch { /* 没缓存或坏了，就照常重算 */ }
+  }
+  if (assayFrom === 'cache') {
+    log('· ' + id.padEnd(14) + ' assay 复用缓存（' + cacheKey.slice(0, 8) + '）');
+  } else {
+    const a = runCmd(process.execPath, [QUARRY, 'assay', id, '--repo', repo, '--json'], ROOT, 600000);
+    try {
+      const jsonStart = a.out.indexOf('{');
+      assay = jsonStart >= 0 ? JSON.parse(a.out.slice(jsonStart)) : null;
+    } catch { assay = null; }
+    if (assay && cacheKey && !(treeDirty && !noAssayCacheAny)) {
+      try { fs.writeFileSync(assayCachePath, JSON.stringify({ key: cacheKey, at: new Date().toISOString(), assay })); } catch { /* 缓存写不进去不影响结果 */ }
+    }
+  }
+  const a = { out: '', err: '' };
   const gateOf = (name) => (assay && Array.isArray(assay.gates) ? assay.gates.find((g) => g.name === name) : null);
   const scoreOf = (name) => {
     const g = gateOf(name);
@@ -182,6 +288,29 @@ for (const id of units) {
     at: new Date().toISOString(),
   };
 
+  // 3.5) 账桥：一次挖矿在成本账里留一行，taskId='mine:<id>' 与证词链的 v.taskId 对齐。
+  // 没有这一行，reconcile 只能永远报「真值 5 个 · 成本账认得 0 个」——
+  // 真值记的是矿题面、成本记的是批次号，两个命名空间从来没有桥（2026-11-28 实测）。
+  try {
+    const costFile = path.join(HERE, '..', 'memory', 'cost.jsonl');
+    const endedAt = new Date();
+    fs.appendFileSync(costFile, JSON.stringify({
+      id: 'mine-' + endedAt.getTime().toString(36),
+      taskId: 'mine:' + (row.unit || id),
+      kind: 'owta-mine',
+      lane,
+      model: lane,
+      startedAt: new Date(endedAt.getTime() - (Number(wallMs) || 0)).toISOString(),
+      endedAt: endedAt.toISOString(),
+      tokensIn: Number(row.tokens) || 0,
+      tokensOut: 0,
+      calls: 1,
+      source: 'measured',
+      produced: row.verified > 0,
+      note: 'token 来源：owta 进化累计（' + gens + ' 代 × ' + pop + ' 个体）',
+    }) + '\n', 'utf8');
+  } catch { /* 记不上账不是这一座矿的错，别让它把挖矿结果带塌 */ }
+
   // 4) 回装试一次（可选）：满分候选才值得装；真实测试红了就把红名喂回下一轮再挖一代。
   //    这是 owta 在 MG 里最不可替代的能力：单发永远不知道它会把仓库里别的测试弄红。
   if (doSmelt && row.verified > 0 && row.verified >= row.total) {
@@ -229,6 +358,12 @@ for (const id of units) {
 
 const summary = summarizeMined(rows);
 const totalMs = Date.now() - startedAt;
+
+// 子进程模式：只交 rows（父进程合并后统一写报告与矿账），不碰别人的文件。
+if (rowsOut) {
+  fs.writeFileSync(path.resolve(ROOT, rowsOut), JSON.stringify(rows, null, 2), 'utf8');
+  process.exit(summary.ascended > 0 ? 0 : 1);
+}
 
 if (!dryRun) {
   for (const r of rows) if (r.kind === 'mine') appendMineLedger(LEDGER, r);

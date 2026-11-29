@@ -1,0 +1,41 @@
+{
+  "contract": "atwo-candidates/1",
+  "task": "实现 lib/apispec.mjs 里的 parseExports / validateSpec / checkApiSpecSource / checkApiSpec / formatApiSpec / emitSpecSource / emitSpecFile。\n这个单元负责：产物接口契约：把「导出什么、几个参数」从中文散文变成机器可校验的结构。。\n判据是它自己的测试：test/apispec.test.mjs（10 例），必须全部通过。\n只写这一个文件，不要引用本仓库其它模块；导出名与调用约定必须与原实现一致。",
+  "unit": "lib/apispec.mjs",
+  "judgeSelfcheck": {
+    "ref": 1,
+    "stub": 0
+  },
+  "candidates": [
+    {
+      "who": "owta-evolve-g1",
+      "file": "D:\\ai project\\ai team work\\dispatch\\cand-owta-apispec.mjs",
+      "unit": "lib/apispec.mjs",
+      "mech": {
+        "compile": true,
+        "test": true,
+        "ext": true
+      },
+      "tri": {
+        "value": 10,
+        "confidence": 1
+      },
+      "meter": {
+        "verified": 10,
+        "wallMs": 21000,
+        "tokens": 25918,
+        "bytes": 9731,
+        "deps": 0
+      },
+      "attest": {
+        "hash": "f0434520f69440209c35c879327bfff8ba5d578cdd3080d8e30f0b4fcd26f258",
+        "ok": true
+      },
+      "judge": {
+        "passed": 10,
+        "total": 10,
+        "fail": []
+      }
+    }
+  ]
+}

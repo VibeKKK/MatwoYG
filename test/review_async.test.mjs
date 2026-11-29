@@ -73,13 +73,15 @@ test('makeReviewVerb 落 REVIEW-ASYNC.md/.json，REVISE 时 exit 4', async () =>
   fs.rmSync(d, { recursive: true, force: true });
 });
 
-test('makeReviewVerb 缺 --dir 走 usage，通道不可用走 channel', async () => {
+test('makeReviewVerb 缺 --dir 走 usage，目录读不出来走 precondition（通道起不来已改成换人，不再 die channel）', async () => {
   const EXIT = { ok: 0, usage: 2, precondition: 3, accept: 4, channel: 5 };
   const die = (m, code) => { const e = new Error(m); e.code = code; throw e; };
   const A = makeReviewVerb({ EXIT, RESULT: { data: null }, HERE: process.cwd(), die, resolveAsk: () => async () => ({ text: '' }) });
   await assert.rejects(() => A([]), (e) => e.code === EXIT.usage);
+  // 2026-11-28 改了语义：想要的通道起不来不再直接 die channel，而是交给换人链去试别的通道。
+  // 所以这里用不存在的目录来判：目录本身就读不出来 → 走 precondition，且理由说清是 no-dir。
   const B = makeReviewVerb({ EXIT, RESULT: { data: null }, HERE: process.cwd(), die, resolveAsk: () => { throw new Error('这个通道没有'); } });
-  await assert.rejects(() => B(['--dir', 'x']), (e) => e.code === EXIT.channel);
+  await assert.rejects(() => B(['--dir', path.join(os.tmpdir(), 'atwo-nope-' + Date.now())]), (e) => e.code === EXIT.precondition && /no-dir/.test(e.message));
 });
 test('perCall：GUI 通道一份一送（workbuddy 送两份时 303 秒零回答）', async () => {
   const d = mkDir(2);

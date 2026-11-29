@@ -58,12 +58,101 @@ export function loadAuth() {
   return { err: 'accessToken 字段既不是明文也不是已知加密形态：' + typeof at };
 }
 
+// CDP 路线（2026-11-28 落地）：带 WORKBUDDY_REMOTE_DEBUGGING_PORT=9224 启动后，
+// renderer 里自带登录态 —— 同源 fetch 连 token 都不用拿，cookie 都在。
+// 这一版只做只读探测（status 端点），不盲 POST：签没签过看不出来时乱打一发，
+// 会把「今天已签」变成「重复请求被风控」。
+async function cdpProbe() {
+  const port = Number(process.env.WORKBUDDY_REMOTE_DEBUGGING_PORT || 9224);
+  const { attachUrl } = await import('../../lib/cdp.mjs');
+  let c = null;
+  try { c = await attachUrl(port, 'app.asar'); }
+  catch (e) {
+    return { err: 'CDP 连不上（端口 ' + port + '）：' + String((e && e.message) || e).slice(0, 140), port };
+  }
+  try {
+    // renderer 的 origin 是 file://（app.asar），相对 fetch 没有 base → 「Failed to fetch」。
+    // 所以这一步只做一件事：把登录态里的 token 原样拿到 Node 侧，由 Node 去打接口。
+    const env = await c.js(`(() => {
+      const out = { origin: location.origin, keys: 0, tokens: [], cookieNames: [] };
+      try {
+        const ks = Object.keys(localStorage);
+        out.keys = ks.length;
+        for (const k of ks) {
+          if (!/token/i.test(k)) continue;
+          const v = String(localStorage.getItem(k) || '');
+          if (v.length > 16) out.tokens.push({ key: k, val: v.slice(0, 1200) });
+        }
+      } catch (e) { /* 有些 context 关了 storage */ }
+      out.cookieNames = String(document.cookie || '').split(';').map((s) => s.split('=')[0].trim()).filter(Boolean).slice(0, 10);
+      return out;
+    })()`, 60000);
+    return { env };
+  } catch (e) {
+    return { err: 'CDP 已连上但 renderer 求值失败：' + String((e && e.message) || e).slice(0, 160) };
+  } finally { if (c) c.close(); }
+}
+
+// renderer 里能直接打绝对 URL：这条 client 的 fetch 走主进程那条通道，登录态是它自己挂的
+// （2026-11-28 实测：`/v2/billing/meter` → 404 Route Not Found，`checkin-activity-status` → 401
+// invalid_token —— 404 说明端点写错了，401 说明**端点存在、只是会话过期**）。
+// 所以探测一律在 renderer 里发，不在 Node 里发：Node 没有登录态。
+async function cdpFetchRows() {
+  const port = Number(process.env.WORKBUDDY_REMOTE_DEBUGGING_PORT || 9224);
+  const { attachUrl } = await import('../../lib/cdp.mjs');
+  let c = null;
+  try { c = await attachUrl(port, 'app.asar'); }
+  catch (e) { return { err: 'CDP 连不上（端口 ' + port + '）：' + String((e && e.message) || e).slice(0, 140) }; }
+  try {
+    const rows = await c.js(`(async () => {
+      const hosts = ['https://www.workbuddy.cn', 'https://www.codebuddy.cn'];
+      const eps = ['/v2/billing/meter/checkin-activity-status', '/v2/billing/meter/checkin-status', '/v2/user/info'];
+      const out = [];
+      for (const h of hosts) for (const ep of eps) {
+        try {
+          const r = await fetch(h + ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', credentials: 'include' });
+          out.push({ url: h.replace('https://', '') + ep, status: r.status, body: (await r.text()).slice(0, 140) });
+        } catch (e) { out.push({ url: h.replace('https://', '') + ep, err: String(e).slice(0, 70) }); }
+      }
+      return out;
+    })()`, 90000);
+    return { rows };
+  } catch (e) {
+    return { err: 'renderer 求值失败：' + String((e && e.message) || e).slice(0, 160) };
+  } finally { if (c) c.close(); }
+}
+
 export async function checkin() {
   const t0 = Date.now();
   const done = (o) => Object.assign({ provider: meta.name, label: meta.label, ms: Date.now() - t0 }, o);
   const a = loadAuth();
-  if (a.err) return done({ state: 'BLOCKED', report: a.err, next: '带 CDP 重启客户端（WORKBUDDY_REMOTE_DEBUGGING_PORT=9224）在 renderer 里直接调接口；或从 --serve 的本地端点调' });
-  if (!a.plain) return done({ state: 'BLOCKED', report: a.err });
+  // 注意：加密那个分支同时带了 err 和 plain:false —— 先判 plain===false，
+  // 否则会被上面的通用 err 分支截走，CDP 那条路永远走不到（2026-11-28 踩到）。
+  if (a.err && a.plain !== false) return done({ state: 'BLOCKED', report: a.err, next: '带 CDP 重启客户端（WORKBUDDY_REMOTE_DEBUGGING_PORT=9224）在 renderer 里直接调接口；或从 --serve 的本地端点调' });
+  if (a.plain === false) {
+    // 文件侧被加密，Node 也没有登录态 → 全部在 renderer 里发（见 cdpFetchRows 注释）。
+    const p = await cdpFetchRows();
+    if (p && p.err) return done({ state: 'BLOCKED', report: a.err + '；CDP 也不行：' + p.err, next: '先按 workbuddy-debug.cmd 带端口启动并登录客户端' });
+    const rows = (p && p.rows) || [];
+    const brief = rows.slice(0, 6).map((r) => r.url + ' → ' + (r.err ? 'err ' + r.err : r.status)).join(' · ');
+    const hits = rows.filter((r) => r.status >= 200 && r.status < 300);
+    const authFail = rows.filter((r) => r.status === 401 || r.status === 403);
+    if (hits.length) {
+      return done({
+        state: 'OK_UNVERIFIED',
+        report: '接口通了（renderer 带登录态）：' + brief + '｜样例 ' + String(hits[0].body || '').replace(/\s+/g, ' ').slice(0, 90),
+        next: '端点已确认存在；日签 POST 还没打（先不盲打，免得把已签变成风控重复请求）',
+      });
+    }
+    if (authFail.length) {
+      return done({
+        state: 'NO_AUTH',
+        report: '端点存在但会话已过期（renderer 直连回来：' + brief + '）—— 这是登录态本身过期，不是端点写错',
+        next: '在 WorkBuddy 窗口里重新登录一次，再跑 signin --probe workbuddy',
+      });
+    }
+    return done({ state: 'FAIL', report: 'renderer 直连六个端点都没回明确结果：' + brief });
+  }
 
   const hosts = ['https://' + a.domain + '/v2/billing/meter', 'https://www.codebuddy.cn/v2/billing/meter'];
   const H = {

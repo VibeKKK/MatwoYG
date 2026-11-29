@@ -12,6 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
+// node --test 的机器可读摘要（别人的仓库常用这个，不打印「N 通过 / M 失败」）
+const NODE_TEST_RE = /^\u2139\s*pass\s+(\d+)[\s\S]*?^\u2139\s*fail\s+(\d+)/m;
 const SUMMARY_RE = /(\d+)\s*通过\s*\/\s*(\d+)\s*失败/;
 const RUN_TIMEOUT_MS = 60000;
 
@@ -21,6 +23,20 @@ export function exportsOf(source) {
   const re = /^\s*export\s+(?:async\s+)?(?:function|const|let|class)\s+([A-Za-z_$][\w$]*)/gm;
   let m;
   while ((m = re.exec(source))) out.push(m[1]);
+  // 具名导出列表：export { a, b as c } —— 只取**对外能见到的名字**（as 右侧）
+  const reList = /^\s*export\s*\{([^}]+)\}/gm;
+  while ((m = reList.exec(source))) {
+    for (const part of String(m[1]).split(',')) {
+      const seg = part.trim();
+      if (!seg) continue;
+      const asMatch = /\bas\s+([A-Za-z_$][\w$]*)\s*$/.exec(seg);
+      const name = asMatch ? asMatch[1] : seg.replace(/\s+as\s+.*$/, '').trim();
+      if (/^[A-Za-z_$][\w$]*$/.test(name) && !out.includes(name)) out.push(name);
+    }
+  }
+  // export default function/class NAME —— 默认导出也带名字时把它算进导出集
+  const reDef = /^\s*export\s+default\s+(?:async\s+)?(?:function|class)\s+([A-Za-z_$][\w$]*)/gm;
+  while ((m = reDef.exec(source))) if (!out.includes(m[1])) out.push(m[1]);
   return out;
 }
 
@@ -32,19 +48,41 @@ export function runTest(testAbs, cwd) {
     timeout: RUN_TIMEOUT_MS,
     maxBuffer: 8 * 1024 * 1024,
   });
-  const text = String(r.stdout || '') + '\n' + String(r.stderr || '');
-  const m = SUMMARY_RE.exec(text);
-  if (!m) return { ok: false, reason: '测试没打印「N 通过 / M 失败」', pass: 0, fail: 0 };
+  let text = String(r.stdout || '') + '\n' + String(r.stderr || '');
+  let m = SUMMARY_RE.exec(text);
+  let exit = r.status;
+  if (!m) {
+    // 别人的仓库多数用 node --test：换一种跑法再取一次分（判分仍是它自己的断言）
+    const r2 = spawnSync(process.execPath, ['--test', testAbs], {
+      cwd,
+      encoding: 'utf8',
+      timeout: RUN_TIMEOUT_MS,
+      maxBuffer: 8 * 1024 * 1024,
+    });
+    text = String(r2.stdout || '') + '\n' + String(r2.stderr || '');
+    exit = r2.status;
+    m = NODE_TEST_RE.exec(text);
+    if (!m) {
+      // 第三种：npm 包常见的「纯 assert」测试（esre / plimit 这类，用 node:assert 直接抛）。
+      // 它不打印任何计数，但退出码是**它自己的断言**给的 —— 只能整包二分：绿=1 例通过，红=0。
+      // 这种判官比带计数的弱（不知道它内部有几条断言），标 weak 让上层自己决定要不要用来否决。
+      const plain = spawnSync(process.execPath, [testAbs], { cwd, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024 });
+      if (plain.status === 0) return { ok: true, weak: true, reason: 'green（纯 assert，1 例）', pass: 1, fail: 0, exit: 0 };
+      const red = /AssertionError|Error:|Expected values|actual:|expected:/i.test(String(plain.stdout || '') + String(plain.stderr || ''));
+      if (red) return { ok: false, weak: true, reason: 'red（纯 assert）', pass: 0, fail: 1, exit: plain.status == null ? 1 : plain.status };
+      return { ok: false, reason: '测试既不打印「N 通过 / M 失败」，也不是 node --test 格式', pass: 0, fail: 0 };
+    }
+  }
   const pass = Number(m[1]);
   const fail = Number(m[2]);
-  return { ok: fail === 0 && pass > 0, reason: fail === 0 ? 'green' : 'red', pass, fail, exit: r.status };
+  return { ok: fail === 0 && pass > 0, reason: fail === 0 ? 'green' : 'red', pass, fail, exit };
 }
 
 /** 测试文件里对被测单元的 import 语句（原样保留，carve 要用它改路径）。 */
 export function importOfTest(testSource, unitRel) {
   const base = path.basename(unitRel);
   for (const line of String(testSource).split(/\r?\n/)) {
-    if (!/^\s*import\s/.test(line)) continue;
+    if (!/^\s*import\s/.test(line) && !/require\(\s*['"]/.test(line)) continue;
     if (!line.includes(base)) continue;
     return line.trim();
   }
@@ -55,6 +93,27 @@ export function importOfTest(testSource, unitRel) {
  * 扫一个仓库，返回候选单元（默认只看 lib/）。
  * 只用 fs + child_process，零依赖 —— 这个工具要能被单独拿走。
  */
+/** 递归收 dir 下的 .mjs/.js（返回相对 dir 的路径，正斜杠），深度上限防跑飞。 */
+function walkCode(root, base = root, depth = 0, out = []) {
+  if (depth > 6) return out;
+  let names = [];
+  try {
+    names = fs.readdirSync(base, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const d of names) {
+    const abs = path.join(base, d.name);
+    if (d.isDirectory()) {
+      if (d.name === 'node_modules' || d.name.startsWith('.')) continue;
+      walkCode(root, abs, depth + 1, out);
+    } else if (d.name.endsWith('.mjs') || d.name.endsWith('.js')) {
+      out.push(path.relative(root, abs).split(path.sep).join('/'));
+    }
+  }
+  return out;
+}
+
 export function findSeams(repo, { dirs = ['lib'], limit = 200 } = {}) {
   const out = [];
   // 一个单元可能被好几个测试文件覆盖（outcome 有 5 个）。只搬 test/<stem>.test.mjs 会让题面
@@ -62,28 +121,85 @@ export function findSeams(repo, { dirs = ['lib'], limit = 200 } = {}) {
   const testPool = [];
   try {
     const td = path.join(repo, 'test');
-    for (const n of fs.readdirSync(td)) {
-      if (n.endsWith('.mjs')) testPool.push({ rel: 'test/' + n, abs: path.join(td, n) });
+    for (const rel of walkCode(td)) {
+      const relInTest = rel.split(path.sep).join('/');
+      testPool.push({ rel: 'test/' + relInTest, abs: path.join(td, rel) });
     }
   } catch { /* 没有 test/ 就只认主测试文件 */ }
+  // 测试文件 → 它 import 了哪些 basename。一次性扫完，之后按 basename 反查，
+  // 这样不依赖 `test/<stem>.test.js` 这种命名（undici 是 test/util/date.js，npm 包是根级 test.js）。
+  const IMP_RE = /(?:import[^'"]*from\s*|require\(\s*|import\(\s*)(['"])([^'"]+)\1/g;
+  const testsByBase = new Map();
+  for (const t of testPool) {
+    let src = '';
+    try { src = fs.readFileSync(t.abs, 'utf8'); } catch { continue; }
+    if (src.length > 400 * 1024) continue; // 巨型测试文件跳过（它不是判官，是集成套件）
+    for (const m of src.matchAll(IMP_RE)) {
+      const spec = m[2];
+      if (!spec.startsWith('.')) continue;
+      const base = path.basename(spec).replace(/\.(mjs|cjs|js|ts)$/, '');
+      if (!base) continue;
+      if (!testsByBase.has(base)) testsByBase.set(base, []);
+      const arr = testsByBase.get(base);
+      if (!arr.includes(t.rel)) arr.push(t.rel);
+    }
+  }
   // 被筛掉的候选（以及为什么）—— 挂到返回数组的 skipped 属性上，便于排查「矿为什么变小了」。
   const skipped = [];
+  // 把「哪些文件算单元、它的测试叫什么」收成一个工作清单，两种布局都往里填：
+  //   lib 布局（undici 这类）：lib/<x>.js  + test/<x>.test.js
+  //   根级包布局（esre / plimit 这类 npm 包）：index.js + test.js（纯 assert）
+  const work = [];
   for (const dir of dirs) {
     const abs = path.join(repo, dir);
     let names = [];
     try {
-      names = fs.readdirSync(abs).filter((n) => n.endsWith('.mjs'));
+      names = walkCode(abs);
     } catch {
       continue;
     }
     for (const name of names) {
-      if (out.length >= limit) { out.skipped = skipped; return out; }
       const unitRel = path.join(dir, name).split(path.sep).join('/');
-      const stem = name.replace(/\.mjs$/, '');
-      const testRel = path.join('test', stem + '.test.mjs').split(path.sep).join('/');
+      const stem = path.basename(name).replace(/\.(mjs|js|ts|cjs)$/, '');
+      const tests = testsByBase.get(stem) || [];
+      if (!tests.length) continue;
+      work.push({ unitRel, stem, testRels: tests.slice(0, 3) });
+    }
+  }
+  if (work.length === 0) {
+    // 根级包布局（esre / plimit 这类）：main 字段 > index.js > index.mjs，测试认根级 test.js
+    let mainRel = '';
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8'));
+      const m = typeof pkg.main === 'string' ? pkg.main : '';
+      if (m && /\.(mjs|js|cjs)$/.test(m) && fs.existsSync(path.join(repo, m))) mainRel = m;
+    } catch { /* 没有 package.json 就靠下面兜底 */ }
+    if (!mainRel) mainRel = ['index.js', 'index.mjs', 'index.cjs'].find((f) => fs.existsSync(path.join(repo, f))) || '';
+    const stem = mainRel ? path.basename(mainRel).replace(/\.(mjs|js|cjs)$/, '') : '';
+    const rootTests = (testsByBase.get(stem) || [])
+      .concat(['test.js', 'test.mjs', 'index.test.js', 'test/index.mjs', 'test/index.js'].filter((f) => fs.existsSync(path.join(repo, f))));
+    const uniq = [...new Set(rootTests)].slice(0, 3);
+    if (mainRel && uniq.length) work.push({ unitRel: mainRel.split(path.sep).join('/'), stem, testRels: uniq, rootLayout: true });
+  }
+  {
+    for (const item of work) {
+      if (out.length >= limit) { out.skipped = skipped; return out; }
+      const { unitRel, stem, testRels } = item;
       const unitAbs = path.join(repo, unitRel);
+      // 一个单元可能有好几个测试覆盖它：取第一个能跑绿的那个当主判官。
+      let testRel = '';
+      let r = null;
+      for (const cand of testRels) {
+        const candAbs = path.join(repo, cand);
+        let src0;
+        try { src0 = fs.readFileSync(candAbs, 'utf8'); } catch { continue; }
+        if (!importOfTest(src0, unitRel)) continue;
+        const rr = runTest(candAbs, repo);
+        if (rr.ok) { testRel = cand; r = rr; break; }
+        if (!r) r = rr;
+      }
+      if (!testRel || !r) continue;
       const testAbs = path.join(repo, testRel);
-      if (!fs.existsSync(testAbs)) continue;
       let unitSrc;
       let testSrc;
       try {
@@ -94,8 +210,7 @@ export function findSeams(repo, { dirs = ['lib'], limit = 200 } = {}) {
       }
       const imp = importOfTest(testSrc, unitRel);
       if (!imp) continue;
-      const r = runTest(testAbs, repo);
-      if (!r.ok) continue;
+      // r 已在上面挑判官时定下（且必为 ok）；这里不再跑第二遍，避免同一测试被执行两次。
       // 依赖闭包：单元自己 import 的仓库内本地文件会一起搬进题里（2026-11-20）。
       let depsRel = [];
       // 单文件依赖闸：隔离目录里只放这一个产物，所以测试不许再 import 别的本地文件。
@@ -126,6 +241,21 @@ export function findSeams(repo, { dirs = ['lib'], limit = 200 } = {}) {
         }
         depsRel = [...deps].map((p) => path.relative(repo, p).split(path.sep).join('/'));
         }
+      // 「单文件自洽」：测试除了被测单元与它的依赖闭包之外，不许再 import 别的仓库内文件。
+      // 不自洽的典型（2026-11-29 实测 nanoid）：测试同时 import ../index.js 与 ../url-alphabet/x.js，
+      // 切题只替换一个文件 → 现实现直接 0/34，mine 只能判「判官不可信」。提前算出来，省一次模型调用。
+      const testOnly = new Set();
+      {
+        const reImp2 = /(?:import[^'"]*from\s*|require\(\s*)(['"])([^'"]+)\1/g;
+        for (const m of String(testSrc || '').matchAll(reImp2)) {
+          const spec = m[2];
+          if (!spec.startsWith('.')) continue;
+          const withExt = /\.(mjs|js|cjs)$/.test(spec) ? spec : spec + '.mjs';
+          const rel = path.relative(repo, path.resolve(path.dirname(testAbs), withExt)).split(path.sep).join('/');
+          testOnly.add(rel);
+        }
+      }
+      const selfContained = [...testOnly].every((rel) => rel === unitRel || depsRel.includes(rel));
       const head = unitSrc.split(/\r?\n/).find((l) => /^\/\/\s*\S/.test(l)) || '';
       out.push({
         id: stem,
@@ -144,6 +274,10 @@ export function findSeams(repo, { dirs = ['lib'], limit = 200 } = {}) {
         })(),
         cases: r.pass + r.fail,
         pass: r.pass,
+        // weak=true：判官只能整包二分（纯 assert、不打印计数）。上层要不要用它否决，自己决定。
+        weak: r.weak === true,
+        selfContained,
+        layout: item.rootLayout ? 'root' : 'lib',
         exports: exportsOf(unitSrc),
         importLine: imp,
         bytes: Buffer.byteLength(unitSrc, 'utf8'),

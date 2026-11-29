@@ -41,6 +41,7 @@ import { makePatchVerb } from './lib/patch-cli.mjs';
 import { runPatch, formatPatchResult } from './lib/writeback.mjs';
 import { makeDrainVerb } from './lib/inbox-cli.mjs';
 import { offerTask, formatOffer } from './lib/offer.mjs';
+import { checkTarget, formatCheck } from './lib/check.mjs';
 import { makeTourneyVerb } from './lib/tourney-cli.mjs';
 import { makeEditVerb } from './lib/edit-cli.mjs';
 import { makeStageVerb } from './lib/stage-cli.mjs';
@@ -53,8 +54,10 @@ import { makeArmyVerb } from './lib/army-cli.mjs';
 import { makeTriageVerb } from './lib/triage-cli.mjs';
 import { makeBlindVerb } from './lib/blind-objective.mjs';
 import { lanesSnapshot, renderLanes } from './lib/lanesnap.mjs';
+import * as REP from './lib/reputation.mjs';
 import { makeBoardVerb } from './lib/board-cli.mjs';
-import { readHealthFromLog, renderHealth } from './lib/lane-health.mjs';
+import { readHealthFromLog, renderHealth, laneFailureKinds, readEntriesFromLog } from './lib/lane-health.mjs';
+import { reconcile, formatReconcile } from './lib/reconcile.mjs';
 import { makeTailVerb, makeStopVerb } from './lib/runs-cli.mjs';
 import { collectSelfcheck, renderSelfcheck } from './lib/selfcheck.mjs';
 import { graphAge, renderGraphAge } from './lib/graph-age.mjs';
@@ -433,17 +436,25 @@ function usage() {
   // 手写过一次，就漂了：usage 承诺「加 --help 看每个动词的参数」，
   // 而代码里根本没有分动词 help，--help 被 fanout 当成任务真派出去了三个子会话。
   const L = [];
-  L.push('atwo — 给 AI 用的编排 CLI。人只看结论，机器只读 --json。');
+  L.push('atwo（产品名 mg）— 给你的东西一个能核的结论。人看结论，机器读 --json。');
   L.push('');
   L.push('先自学（不花钱、不派活）：');
   L.push('  atwo caps --json            全部动词 + 参数 + 退出码 + 上限，一屏 JSON');
   L.push('  atwo help <动词> [--json]   单动词完整规格');
   L.push('');
-  L.push('动词（代价决定你敢不敢随手敲）：');
-  for (const [k, v] of Object.entries(VERBS)) {
+  // 默认视野只列产品面七个；其余折叠成一行。规格书不该第一屏放 52 条 ——
+  // 第一次用的人要的是「我该敲哪一条」，不是「你能做多少件事」。
+  const PRODUCT = ['check', 'gate', 'judge', 'fanout', 'patch', 'offer', 'doctor'];
+  L.push('你会用到的就这几条：');
+  for (const k of PRODUCT) {
+    const v = VERBS[k];
+    if (!v) continue;
     const cost = v.cost === 'spawn' ? '[派活·花钱]' : v.cost === 'io' ? '[本地·免费]' : '[不动]    ';
     L.push('  atwo ' + k.padEnd(7) + cost + ' ' + v.summary);
   }
+  L.push('');
+  const bench = Object.keys(VERBS).filter((k) => !PRODUCT.includes(k) && k !== 'dev');
+  L.push('工作台（' + bench.length + ' 条，干具体活才用）：atwo dev list 看全部分类 · atwo dev <动词> 直接调');
   L.push('');
   L.push('档位（.atwo/mode.json 不存在 = strict，装上就生效）：');
   L.push('  strict   按任务量：S 单路不评 / M 两路一评 / L 四路两评');
@@ -940,11 +951,35 @@ async function cmdGo(args) {
 }
 
 function cmdCheck(args) {
+  // 一个动作，按输入分派。用户不该记「验文件用哪个命令、验产物用哪个命令」——
+  // 那是工作台的划分，不是软件该有的样子。
+  //   目录（atwo 批次 / owta 世界）→ 适配层 ingest + 三档分诊（lib/check.mjs）
+  //   文件 + --lines/--exports/--sections → 仍走 packages/accept（按行段与导出名验）
+  //   文件（不给那三个 flag）        → 四层验收（结构/语法/约定/行为），和 verify 同源
+  const adv = args.filter((a) => /^--(lines|exports|sections)=?/.test(a) || ['--lines', '--exports', '--sections'].includes(a));
+  const pos = args.filter((a) => !String(a).startsWith('-'));
+  const first = pos[0];
+  // 入口判定也必须用调用者的 cwd。第一版这里写的是 path.resolve(HERE, first)：
+  // 从 lib/ 里跑 `../mg check gate.mjs` 时仓库根没有 gate.mjs → 判成「不是路径」→ 掉进 accept 分支 →
+  // 报 `读不到文件：ENOENT` 并显示一个仓库根的假路径。**入口判据和实际解析用了两个基准**，
+  // 这种不一致在屏幕上看起来永远像用户输错路径。
+  const CBASE = process.cwd();
+  const isDir = !!first && fs.existsSync(path.resolve(CBASE, first)) && fs.statSync(path.resolve(CBASE, first)).isDirectory();
+  if (first && !adv.length && (isDir || fs.existsSync(path.resolve(CBASE, first)))) {
+    // 基准必须是**用户自己的 cwd**，不是仓库根 —— 2026-11-26 从 lib/ 里跑 `../mg check gate.mjs`
+    // 被拼成仓库根的 gate.mjs（报 ENOENT），而屏幕上看起来像「文件不存在」，很容易被当成用户输错。
+    // 用 HERE 的话「cd 到子目录再 check 相对路径」这条最自然的用法就是坏的。
+    const r = checkTarget(process.cwd(), first);
+    RESULT.data.check = r;
+    if (!JSON_MODE) process.stdout.write(formatCheck(r) + '\n');
+    return r.exit;
+  }
   if (!fs.existsSync(ACCEPT)) return die('没找到 packages/accept/bin/accept.mjs —— 验收器不在，先确认仓库完整。');
   if (!args.length) {
     return die([
-      '用法：atwo check <文件> [--lines 120-180] [--exports a,b] [--sections 9]',
-      '  例如：atwo check lib/humanize.mjs --lines 120-180 --exports humanVerdict,humanIssues',
+      '用法：atwo check <文件或产物目录>',
+      '      atwo check lib/humanize.mjs --lines 120-180 --exports humanVerdict,humanIssues',
+      '  第一条是给人用的：一个动作，看这份东西到底行不行。第二条是按行段/导出名精查。',
     ].join('\n'));
   }
   return sh(process.execPath, [ACCEPT, ...args], { cwd: HERE }).code;
@@ -1246,6 +1281,37 @@ function cmdLanded(args = [], out = RESULT) {
   return r.ok ? EXIT.ok : EXIT.precondition;
 }
 
+const KIND_LABEL = { auth403: '鉴权被拒', quota: '配额/限流', timeout: '超时', empty: '空产出', net: '连接失败', unknown: '未分类' };
+
+function readJsonlSafe(p) {
+  try {
+    return fs.readFileSync(p, 'utf8').split(String.fromCharCode(10)).filter((l) => l.trim())
+      .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  } catch { return []; }
+}
+
+function cmdReconcile(args = []) {
+  const i = args.indexOf('--sample');
+  const sample = i >= 0 && Number(args[i + 1]) > 0 ? Number(args[i + 1]) : 8;
+  const cost = readJsonlSafe(path.join(HERE, 'memory', 'cost.jsonl'));
+  const log = readJsonlSafe(path.join(HERE, 'memory', 'log.jsonl'));
+  // 真值可能在两处：老的 memory/verified.jsonl 与新的证词链。
+  // 证词链的真实落盘位置是 <root>/.ground/witness.jsonl（lib/witness.mjs:20 的 chainFile）——
+  // 2026-11-28 之前这里写的是 .atw/ground/witness.jsonl，路径错了一层，于是对账把 25 条
+  // 已落盘的真值当成「不存在」。两个位置都读，只为兼容，真实数据只在新路径。
+  const verifiedOf = (rel) => readJsonlSafe(path.join(HERE, rel));
+  const verified = [
+    ...verifiedOf(path.join('memory', 'verified.jsonl')),
+    ...verifiedOf(path.join('.ground', 'witness.jsonl')),
+    ...verifiedOf(path.join('.atw', 'ground', 'witness.jsonl')),
+  ];
+  const r = reconcile({ cost, log, verified, sample });
+  if (args.includes('--json')) { process.stdout.write(JSON.stringify(r, null, 2) + '\n'); RESULT.data.reconcile = r; return EXIT.ok; }
+  process.stdout.write(formatReconcile(r) + '\n');
+  RESULT.data.reconcile = { verdict: r.verdict, stats: r.stats };
+  return EXIT.ok;
+}
+
 function cmdHealth(args = []) {
   const rows = readHealthFromLog(HERE, { file: process.env.ATWO_LOG || undefined });
   if (rows.length) {
@@ -1264,6 +1330,16 @@ function cmdHealth(args = []) {
       );
     }
     process.stdout.write('\n');
+    const kinds = laneFailureKinds(readEntriesFromLog(HERE, { file: process.env.ATWO_LOG || undefined }));
+    if (kinds.length) {
+      process.stdout.write('失败原因（决定「换通道」还是「重试一次」）\n');
+      for (const k of kinds) {
+        const parts = Object.entries(k.kinds).map(([kind, n]) => KIND_LABEL[kind] + ' ' + n).join(' · ');
+        process.stdout.write('  ' + String(k.lane).padEnd(10) + k.total + ' 次失败　' + parts + '\n');
+      }
+      process.stdout.write('  口径：403/配额 → 换通道（重试无意义）；超时/空产出/连接 → 重试一次。\n');
+      process.stdout.write('\n');
+    }
     process.stdout.write('口径：只数真干活的派活（quota 不算）· 默认最近 7 天 · 排序用 Wilson 95% 下界\n');
     process.stdout.write('影响：健康优先、没样本的保持原序、≥5 单且成功率 <25% 的沉底（不删）。ATWO_HEALTH=0 关闭。\n');
   } else {
@@ -1683,17 +1759,67 @@ function printCan(c) {
   if (c.cannot.length) console.log('现在不能：' + c.cannot.join(' · '));
 }
 
+// dev 是一道门，不是一个功能：产品面只露七个动作，其余从这进。
+// 它必须登记在 table 里 —— 否则 caps / help / 冻结表三处会各说各话（2026-11-25 实测：
+// 只在 dispatch 里写分支，cli-spec 测试当场报「spec 52 个 / 实现 51 个」）。
+async function cmdDev(args = [], R = RESULT) {
+  const PRODUCT = ['check', 'gate', 'judge', 'fanout', 'patch', 'offer', 'doctor'];
+  const sub = args.find((a) => !String(a).startsWith('-'));
+  const subArgs = args.filter((a) => a !== sub);
+  if (!sub || sub === 'list' || sub === 'ls') {
+    const all = Object.keys(table).filter((k) => k !== 'dev').sort();
+    const bench = all.filter((k) => !PRODUCT.includes(k));
+    console.log('默认视野（七条，裸命令里就这些）：');
+    console.log('  ' + PRODUCT.join('  '));
+    console.log('');
+    // 光列 44 个名字等于没列 —— 翻目录的人要的是「这条是干什么的」。
+    // 分组按「你此刻想干什么」而不是按代码结构：派活 / 判 / 钱 / 记录。
+    const GROUPS = [
+      { name: '派活（会真起子会话，花钱）', keys: bench.filter((k) => VERBS[k] && VERBS[k].cost === 'spawn') },
+      { name: '判东西（不派活，只给结论）', keys: ['judge', 'dispatch', 'review', 'score', 'triage', 'attest', 'done'] },
+      { name: '通道与钱', keys: ['models', 'health', 'signin', 'cost', 'grant', 'hooks'] },
+    ];
+    const used = new Set(GROUPS.flatMap((g) => g.keys));
+    GROUPS.push({ name: '记录与维护', keys: bench.filter((k) => !used.has(k)) });
+    R.data = { product: PRODUCT, bench, groups: GROUPS.map((g) => ({ name: g.name, keys: g.keys })) };
+    if (JSON_MODE) { process.stdout.write(JSON.stringify({ product: PRODUCT, bench, groups: R.data.groups }) + String.fromCharCode(10)); return EXIT.ok; }
+    for (const g of GROUPS) {
+      if (!g.keys.length) continue;
+      console.log(g.name + '（' + g.keys.length + '）：');
+      for (const k of g.keys) {
+        const v = VERBS[k];
+        console.log('  ' + k.padEnd(9) + (v ? v.summary : ''));
+      }
+      console.log('');
+    }
+    console.log('调一个：mg dev <动词> [参数…]    查规格：mg help <动词>');
+    return EXIT.ok;
+  }
+  if (!table[sub] || sub === 'dev') return die('没有这个动词：' + sub + String.fromCharCode(10) + '看全部：mg dev list', EXIT.usage);
+  if (subArgs.some((a) => isHelp(a))) { printSpec(sub); return EXIT.ok; }
+  return await table[sub](subArgs, R);
+}
 async function cmdBare() {
   const c = await detectEnvironment();
-  console.log('atwo — AI 自用的编排 CLI（不是给人读的）');
+  // 2026-11-25：这里原本写「atwo — AI 自用的编排 CLI（不是给人读的）」。
+  // 那句话在工具阶段是真的，在产品阶段是错的：用户第一眼看到的第一句，就在告诉他
+  // 「这不是给你用的」。所以先立产品面：默认只露出七个动作，其余用 dev 进去找。
+  console.log('mg — 给你的东西一个能核的结论');
+  console.log('');
+  console.log('你会用到的就这几条：');
+  console.log('  mg check <文件或产物目录>    这份东西到底行不行（几秒，不派活不花钱）');
+  console.log('  mg gate                    收工闸门：闭包/语法/契约/测试/未提交，九步');
+  console.log('  mg judge --z 0.6,1.2       一组可复算指标 → 三值结论 + 置信度');
+  console.log('  mg fanout "…" --parts 4 --dry-run   先看它打算派几路、跑多久');
+  console.log('  mg patch "…"               让子会话改代码并写回（红了带红点重派一次）');
+  console.log('  mg offer "…"               投一个任务进收件箱，之后不用管（每 5 分钟跑一次）');
+  console.log('  mg doctor                  这台机器现在能干什么、缺什么、怎么补');
+  console.log('');
+  console.log('其余 44 个是工作台（池/队列/账本/盲测/分诊…），不在默认视野里：');
+  console.log('  mg dev list                看全部分类');
+  console.log('  mg dev <动词> [参数…]      直接调一个');
   console.log('');
   printCan(c);
-  console.log('');
-  console.log('下一步：');
-  console.log('  atwo try            2 秒自检，看它真能干活（不花钱、不派活）');
-  console.log('  atwo caps --json    全部动词 + 参数 + 代价，比你猜快');
-  console.log('  atwo doctor         详细诊断 + 每个缺的东西怎么补（含「会悄悄失效的」那一节）');
-  console.log('  atwo fanout "…" --dry-run     先看它打算派几路、跑多久（不花钱、不写盘）');
   RESULT.data = { doctor: c };
   return EXIT.ok;
 }
@@ -1833,7 +1959,7 @@ async function cmdHooks(args) {
 async function cmdGate(args) {
   const fi = args.indexOf('--files');
   const files = (fi >= 0 ? String(args[fi + 1] || '') : '').split(/[,\s]+/).filter(Boolean);
-  const r = runGate({ files, skipTests: args.includes('--no-tests') });
+  const r = await runGate({ files, skipTests: args.includes('--no-tests'), quick: args.includes('--quick') });
   RESULT.data = r;
   if (JSON_MODE) return r.ok ? EXIT.ok : EXIT.accept;
   console.log(formatGate(r));
@@ -2117,7 +2243,18 @@ const cmdSignin = async (args = [], RESULT = { data: {} }) => {
     const doc = loadRecipes(HERE);
     const rec = doc.lanes.find((x) => x.name === probeName);
     if (!rec) {
-      console.log('不认识的通道：' + probeName + '（表里可探：' + doc.lanes.map((x) => x.name).join(',') + '）');
+      // 手写 provider（trae / workbuddy / qoder）不在 recipes.json 里，
+      // 但它们每天都在跑 checkin —— 探针也得能点名探它们，否则「探不了」会被误读成「没有这条通道」。
+      const { PROVIDERS } = await import('./signin/index.mjs');
+      const hand = (PROVIDERS || []).map((p) => p && p.meta && p.meta.name).filter(Boolean);
+      if (hand.includes(probeName)) {
+        const mod = (PROVIDERS || []).find((p) => p && p.meta && p.meta.name === probeName);
+        const out = await mod.checkin();
+        if (JSON_MODE) RESULT.data.probe = out;
+        process.stdout.write('探测 ' + (out.label || probeName) + '（手写 provider）\n  ' + (out.state || '?') + ' · ' + (out.report || '') + (out.next ? '\n  下一步：' + out.next : '') + '\n');
+        return EXIT.ok;
+      }
+      console.log('不认识的通道：' + probeName + '（可探：' + [...doc.lanes.map((x) => x.name), ...hand].join(',') + '）');
       return EXIT.usage;
     }
     const out = await probeRecipe(rec);
@@ -2461,7 +2598,38 @@ const cmdDecide = (args = [], RESULT = { data: {} }) => {
   return EXIT.ok;
 };
 
-const table = { doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
+/**
+ * lane —— 通道账本（欠账 G2；G3 的削路逻辑在 fanout-run 里）。
+ * 为什么单独一个动词：判了 328 批一次没沉淀，是「没有地方放」而不是「没人想看」。
+ * 三个子动词各回答一个问题：list 谁靠谱 / show 它犯过什么错 / pick 这次派谁。
+ */
+async function cmdLane(args = [], R = RESULT) {
+  const subs = ['list', 'ls', 'show', 'pick'];
+  const sub = (args.find((a) => subs.includes(String(a).toLowerCase())) || 'list').toLowerCase();
+  const rest = args.filter((a) => a !== sub && !String(a).startsWith('-'));
+  const led = REP.readLedger(process.cwd());
+  const agg = REP.aggregate(led.rows);
+  if (sub === 'list' || sub === 'ls') {
+    R.data = { lane: { sub: 'list', tickets: led.rows.length, bad: led.bad, path: led.path, lanes: agg } };
+    console.log(REP.formatList(agg, { bad: led.bad, path: led.path }));
+    return EXIT.ok;
+  }
+  if (sub === 'show') {
+    const who = rest[0];
+    if (!who) return die('用法：atwo lane show <通道>（先 atwo lane list 看有哪些）');
+    const row = agg.find((a) => a.lane === who);
+    R.data = { lane: { sub: 'show', lane: row || null, path: led.path } };
+    console.log(REP.formatShow(agg, led.rows, who));
+    return row ? EXIT.ok : EXIT.accept;
+  }
+  const p = REP.pick(led.rows);
+  R.data = { lane: { sub: 'pick', pick: { lane: p.lane, why: p.why }, lanes: p.agg } };
+  console.log(REP.formatPick(p));
+  // 没数据要和「判不了」用同一档退出码：4 = 不知道，不是 0（0 会被下游当成「推荐成功」）
+  return p.lane ? EXIT.ok : EXIT.accept;
+}
+
+const table = { dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, reconcile: cmdReconcile, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {

@@ -1,0 +1,24 @@
+{
+  "contract": "mg-caretaker/1",
+  "note": "守仓人只动本地克隆，不直推上游。pin 记的是这批改动所依据的版本；不是 pin 的库不进队列。",
+  "repos": [
+    {
+      "id": "undici",
+      "label": "nodejs/undici",
+      "path": "D:/ai project/ai team work/_external/undici",
+      "pin": "8.13.1",
+      "families": ["mutant", "docs", "deps"],
+      "tests": "test",
+      "src": "lib"
+    },
+    {
+      "id": "mg",
+      "label": "orchestra (MG 自身)",
+      "path": "D:/ai project/ai team work",
+      "pin": "local",
+      "families": ["mutant", "docs"],
+      "tests": "test",
+      "src": "lib"
+    }
+  ]
+}

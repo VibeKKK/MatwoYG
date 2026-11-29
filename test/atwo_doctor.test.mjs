@@ -20,12 +20,16 @@ let pass = 0, fail = 0;
 const cases = [];
 function it(n, f) { cases.push([n, f]); }
 
-it('裸命令不是 usage，是「这台机器现在能干什么 + 下一步三个动作」', () => {
+it('裸命令不是 usage，是「这台机器现在能干什么 + 至少三条可照抄的动作」', () => {
   const r = run([]);
   assert.equal(r.status, 0);
   assert.match(r.stdout, /现在能做/);
-  assert.match(r.stdout, /下一步/);
-  assert.match(r.stdout, /atwo try/);
+  // 原来这里断言的是 /下一步/ 三个字 —— 那是排版断言：换个说法就红，而输出可能更好。
+  // 2026-11-25 产品面改版把它撞红了，顺手换成性质断言：给了几条能直接粘去跑的命令线。
+  assert.match(r.stdout, /mg check/);
+  const actions = r.stdout.split(String.fromCharCode(10)).filter((l) => /^\s{2}mg \w/.test(l));
+  assert.ok(actions.length >= 3, '裸命令至少要给三条可照抄的动作，实际 ' + actions.length + ' 条');
+  assert.match(r.stdout, /mg dev/, '超出产品面的动词要有门，不能既不说也不提怎么找');
   assert.ok(!/^用法：/m.test(r.stdout), '裸命令不该退回 usage');
 });
 

@@ -241,6 +241,9 @@ if (candOut || argv.includes('--json')) {
           by: pin ? 'external' : 'ai',
           t: 'owta.mine.verified',
           v: {
+            // taskId 是给 reconcile 用的桥：mine.mjs 会往 cost.jsonl 里写一行
+            // taskId='mine:<unit>' 的成本，两边对上才知道「这条真值花了多少」。
+            taskId: 'mine:' + unit,
             key: 'mine:' + task,
             task,
             unit,

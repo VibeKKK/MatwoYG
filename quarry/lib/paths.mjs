@@ -32,24 +32,29 @@ export function rewriteTestImports(testSource, unitRel, opts = {}) {
     }
   };
   const re = /(import\s+[^;]*?from\s*|import\s*\(\s*|require\(\s*)(['"])([^'"]+)\2/g;
+  // 单元所在的目录前缀（'lib' / 'src' / '' 根级包）。旧实现把 'lib/' 写死，
+  // 于是根级包（nanoid 的 index.js、esre 的 index.js）永远切不出题（2026-11-29 实测）。
+  const unitDir = path.posix.dirname(String(unitRel).split(path.sep).join('/'));
+  const inUnitDir = (rel) => (unitDir === '.' || unitDir === '' ? !rel.startsWith('test/') : rel.startsWith(unitDir + '/'));
+  const dirAbs = unitDir === '.' || unitDir === '' ? repo : repo ? path.join(repo, unitDir) : null;
   let hits = 0;
   const out = src.replace(re, (mm, lead, q, spec) => {
     if (!spec.startsWith('.')) return mm;
     // 候选一：按「测试在 test/ 下」解析（../lib/x.mjs → lib/x.mjs）
     const norm = path.posix.normalize(spec.replace(/^\.\.\//, '').replace(/^\.\//, ''));
-    if (norm.startsWith('lib/')) {
+    if (inUnitDir(norm)) {
       hits += 1;
       return lead + q + './' + norm + q;
     }
-    // 候选二：按「测试与 lib 平级」解析（./x.mjs → lib/x.mjs），只在盘上真有才改
-    if (!testDir) return mm;
+    // 候选二：按「测试与单元目录平级」解析（./x.mjs → lib/x.mjs 或 根/x.mjs），只在盘上真有才改
+    if (!testDir || !dirAbs) return mm;
     const asSibling = path.resolve(testDir, spec);
-    const asLib = path.resolve(repo, 'lib', path.basename(spec));
-    const tryList = [asSibling, asLib];
+    const asUnitDir = path.resolve(dirAbs, path.basename(spec));
+    const tryList = [asSibling, asUnitDir];
     for (const cand of tryList) {
       if (!exists(cand)) continue;
       const rel = path.relative(repo, cand).split(path.sep).join('/');
-      if (!rel.startsWith('lib/')) continue;
+      if (!inUnitDir(rel)) continue;
       hits += 1;
       return lead + q + './' + rel + q;
     }
@@ -58,18 +63,18 @@ export function rewriteTestImports(testSource, unitRel, opts = {}) {
   // 第二遍：new URL('../lib/x', import.meta.url) 也是路径，同样要改。
   const out2 = rewriteUrlSpecifiers(out, (spec) => {
     const n1 = path.posix.normalize(spec.replace(/^[.][.]\//, '').replace(/^[.]\//, ''));
-    if (n1.startsWith('lib/')) { hits += 1; return './' + n1; }
-    if (!testDir) return null;
-    for (const cand of [path.resolve(testDir, spec), path.resolve(repo, 'lib', path.basename(spec))]) {
+    if (inUnitDir(n1)) { hits += 1; return './' + n1; }
+    if (!testDir || !dirAbs) return null;
+    for (const cand of [path.resolve(testDir, spec), path.resolve(dirAbs, path.basename(spec))]) {
       if (!exists(cand)) continue;
       const rel = path.relative(repo, cand).split(path.sep).join('/');
-      if (!rel.startsWith('lib/')) continue;
+      if (!inUnitDir(rel)) continue;
       hits += 1; return './' + rel;
     }
     return null;
   });
   if (!hits) {
-    throw new Error('测试里找不到对 lib/ 的 import，切不出题：' + unitBase);
+    throw new Error('测试里找不到对单元目录（' + unitDir + '/）的 import，切不出题：' + unitBase);
   }
   return liftRootAnchor(out2);
 }

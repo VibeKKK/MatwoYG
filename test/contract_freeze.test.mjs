@@ -27,12 +27,16 @@ function ok(cond, name) {
 // 2026-11-21 补登 landed（判补丁落地率）：加它时只改了 cli-spec 没改这张表，
 // 冻结测试因此红了一整个提交周期 —— 恰好证明这张表在起作用，补登而不是放宽。
 // 2026-11-22 补登 signin（每日签到）。同一天同一个坑第二次：加动词忘了改这张表。
+// 2026-11-25 补登 dev（工作台入口）：产品面只露七个动作，其余 44 个从 dev 进。
+// 注意 dev 不是「新增能力」，是一道门 —— 它让默认视野收敛，同时一条调用路径都没删。
+// 2026-11-28 补登 reconcile（三本账对账）：纯读、不写盘，但它把「花了多少 / 干了什么 /
+// 真成了什么」摆到同一张表上 —— 没有它，配比用的是假 token、真值永远认不出在成本账里的哪一行。
 const FROZEN = [
   'army', 'ask', 'attest', 'batch', 'blind', 'board', 'check', 'cost', 'diff', 'doctor', 'done',
   // decide 与 offer 是 2026-11-25 加的：前者是决策层落盘，后者是任务投递入口。
   // 这张表冻结的是「动词集合」，加动词就必须在这里留一行 —— 它红了才是它在工作。
-  'decide', 'drain', 'edit', 'fanout', 'grant', 'truth', 'brief', 'inbox', 'gate', 'go', 'health', 'hooks', 'judge', 'landed', 'mode', 'models', 'offer',
-  'new', 'patch', 'pitfall', 'pool', 'queue', 'raw', 'redloop', 'review', 'score', 'selfcheck',
+  'decide', 'dev', 'drain', 'edit', 'fanout', 'grant', 'truth', 'brief', 'inbox', 'gate', 'go', 'health', 'hooks', 'judge', 'landed', 'mode', 'models', 'offer',
+  'new', 'patch', 'pitfall', 'pool', 'queue', 'raw', 'reconcile', 'redloop', 'review', 'score', 'selfcheck',
   'should', 'signin', 'realbatch', 'dispatch', 'snapshot', 'spot', 'stage', 'state', 'stop', 'tail', 'tourney', 'triage', 'try',
 ];
 
