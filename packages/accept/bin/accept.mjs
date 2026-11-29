@@ -41,12 +41,15 @@ const behaveArg = flag('--behave');
 if (behaveArg) {
   if (!fs.existsSync(behaveArg)) { console.error('用例文件不存在：' + behaveArg); process.exit(2); }
   opts.behave = behaveArg;
+}
+
+// --against 必须在 if (behaveArg) 之外解析：原来它嵌在里面，不带 --behave 时
+// flag('--against') 根本不会执行 → 「对拍目标不存在」被静默忽略、exit 0 判通过（2026-11-29 审计 P0-2）。
 const againstArg = flag('--against');
 if (againstArg) {
   if (!fs.existsSync(againstArg)) { console.error('对拍目标不存在：' + againstArg); process.exit(2); }
   if (!behaveArg) { console.error('--against 要和 --behave 一起用：对拍得有一组用例'); process.exit(2); }
   opts.against = againstArg;
-}
 }
 
 const r = accept(file, opts);

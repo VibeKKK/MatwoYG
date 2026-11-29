@@ -63,11 +63,15 @@ await ta('自动挑选的通道起不来 → 如实退回主力并留 reviewFall
   assert.strictEqual(r.homogeneous, true, '退回主力就是同源，不许标异源');
 });
 
-await ta('显式 --review-lane 指向不存在的通道 → 抛，不许悄悄换人', async () => {
-  await assert.rejects(
-    () => runFanout({ task: 't', parts: 2, lanes: ['codebuddy'], autoLanes: false, probes: PROBES, ask: childAsk, reviewLane: 'no-such-lane', preGate: false, reviewChunk: 0 }),
-    /没有这个通道|no-such-lane/,
-  );
+await ta('显式 --review-lane 写错名字 → 换人链自救，但错名字必须留在留痕里', async () => {
+  // 2026-11-28 之前这里是 assert.rejects（「不许悄悄换人」）。
+  // 抛错的问题：用户手滑打错一个字，整批活一条结论都拿不到 —— 把排版错误升级成了数据损失。
+  // 现在改成「换人链自救 + 强行留痕」：活救得回来，同时 reviewWanted 与 reviewFallbacks 里
+  // 都要出现用户写的那个错名字，事后查得到「这次是按 no-such-lane 起的，它不存在」。
+  const r = await runFanout({ task: 't', parts: 2, lanes: ['codebuddy'], autoLanes: false, probes: PROBES, ask: childAsk, reviewAsk, reviewLane: 'no-such-lane', preGate: false, reviewChunk: 0 });
+  assert.strictEqual(r.reviewWanted, 'no-such-lane', '用户点名要的通道必须原样留着');
+  assert.ok(r.reviewLane && r.reviewLane !== 'no-such-lane', '最终用的必须是真实存在的通道，实得：' + r.reviewLane);
+  assert.ok(JSON.stringify(r.reviewFallbacks || []).includes('no-such-lane'), '换人记录里必须出现那个错名字，实得：' + JSON.stringify(r.reviewFallbacks));
 });
 await ta('静态推测挑中 GUI 通道 → 只等 90s（不是 180s，也不是 300s 地板）', async () => {
   // 2026-11-18 实测：trae 当父审 340s 才回「界面占位文案」。没有实测记录时不该押 5 分钟。
@@ -103,15 +107,38 @@ await ta('台账空（陌生人的干净 clone）也要异源：静态推测一�
   assert.ok(all.lane && all.lane !== detail.lane, '避开首选后要换下一条：' + all.lane);
 });
 
-await ta('异源父审没给票 → 退回主力重审一次，并留痕（不许白等成 exit 5）', async () => {
+await ta('异源父审没给票 → 先换别的异源，全换不到才退回主力，且都要留痕（不许白等成 exit 5）', async () => {
   // 2026-11-18 实测形态：父审是 trae，340s 后回「界面占位文案」，两片全 unreviewed，整跑退出 5。
-  // 退回自审至少能给出结论 —— 但必须在产物里说清「这次是自审，因为异源没给票」。
+  // 2026-11-28 加了换人链之后，行为变成两段：
+  //   ① 还有别的异源能起 → 换到它（异源保持，比退回自审强）；
+  //   ② 一条异源都对不起来 → 退回主力重审，并把「这次是自审，因为异源没给票」写进产物。
+  // 两段都必须有结论、都必须留痕 —— 只是路径不同。
   const placeholder = async () => ({ ok: true, addedText: '思考中' });
-  const r = await runFanout({ task: 't', parts: 2, lanes: ['codebuddy'], autoLanes: false, probes: PROBES, ask: childAsk, reviewAsk: placeholder, reviewLane: 'trae', preGate: false, reviewChunk: 0 });
-  assert.strictEqual(r.reviewLane, 'codebuddy', '退回后 reviewLane 必须是真实在用的那条');
-  assert.strictEqual(r.reviewWanted, 'trae', '原本那条异源要留着');
-  assert.ok(/没给票|占位|文案/.test(String(r.reviewFallback || '')), '退回原因要写清：' + r.reviewFallback);
-  assert.ok(Array.isArray(r.rounds) && r.rounds.some((x) => x.reviewFallbackFrom), '退回这件事要进 rounds 台账');
+  const okReview = async () => ({ ok: true, addedText: JSON.stringify({ reviews: [{ id: 'child-1', verdict: 'PASS', why: 'w' }, { id: 'child-2', verdict: 'PASS', why: 'w' }] }) });
+
+  // ① trae 钝、codebuddy 能答 → 换到 codebuddy（异源不吃亏）
+  const r1 = await runFanout({
+    task: 't', parts: 2, lanes: ['codebuddy'], autoLanes: false, probes: PROBES, ask: childAsk,
+    reviewAsk: placeholder, reviewLane: 'trae', preGate: false, reviewChunk: 0,
+    reviewAsks: { trae: placeholder, codebuddy: okReview, qoder: placeholder, deepseek: placeholder },
+  });
+  assert.strictEqual(r1.reviewWanted, 'trae', '原本那条异源要留着');
+  assert.strictEqual(r1.reviewLane, 'codebuddy', '换人后 reviewLane 必须是真实在用的那条');
+  assert.ok(Array.isArray(r1.reviewFallbacks) && r1.reviewFallbacks.length > 0, '换人必须留痕');
+  assert.notStrictEqual(String(r1.summary && r1.summary.state), 'unreviewed', '换了人就该拿到结论，不许白等成 exit 5');
+
+  // ② 所有异源都钝 → 退回主力自审，并进 rounds 台账
+  const r2 = await runFanout({
+    task: 't', parts: 2, lanes: ['codebuddy'], autoLanes: false, probes: PROBES, ask: childAsk,
+    reviewAsk: placeholder, reviewLane: 'trae', preGate: false, reviewChunk: 0,
+    // codebuddy 也要设成钝的：不设的话它会真起进程并答出来，那就成了「换人成功」而不是「退回主力」，
+    // 这条断言的意图（异源全灭后的兜底路径）就测不到了。
+    reviewAsks: { trae: placeholder, qoder: placeholder, deepseek: placeholder, codebuddy: placeholder },
+  });
+  assert.strictEqual(r2.reviewLane, 'codebuddy', '退回后 reviewLane 必须是真实在用的那条');
+  assert.strictEqual(r2.reviewWanted, 'trae', '原本那条异源要留着');
+  assert.ok(/没给票|占位|文案|不够一条结论/.test(String(r2.reviewFallback || '')), '退回原因要写清：' + r2.reviewFallback);
+  assert.ok(Array.isArray(r2.rounds) && r2.rounds.some((x) => x.reviewFallbackFrom), '退回这件事要进 rounds 台账');
 });
 
 await ta('源码守卫：父审 ask 不许在不知道主力的情况下定下来', async () => {

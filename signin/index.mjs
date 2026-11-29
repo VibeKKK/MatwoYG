@@ -53,6 +53,42 @@ export function appendLedger(root, run) {
   }
 }
 
+// ── 「已知签不了」账本 ───────────────────────────────────────────────
+// 为什么要有它：退出码只有「0 全绿 / 5 有问题」两档时，任务计划每天都是红的。
+// 红久了就没人看，于是「新坏」和「早就知道坏」被一起忽略 —— 这才是真损失。
+// 分档之后：0 = 全绿，5 = 有新问题（要人看），6 = 只有已知问题（签名过，不吵）。
+// 已知条目必须由人显式接管（--accept-known），不能自动学习 —— 自动学等于「第一次坏就闭嘴」。
+const KNOWN_REL = path.join('memory', 'signin-known.json');
+export const fpOf = (r) => String((r && r.provider) || '?') + '|' + String((r && r.state) || '?');
+
+export function knownPath(root) { return path.join(root, KNOWN_REL); }
+
+export function readKnown(root) {
+  try {
+    const j = JSON.parse(fs.readFileSync(knownPath(root), 'utf8'));
+    return new Set(Object.keys((j && j.entries) || {}));
+  } catch { return new Set(); }
+}
+
+/** 把一批指纹接管为「已知」。写临时文件再 rename，避免半截 JSON 让下次全读不到。 */
+export function acceptKnown(root, fps, note) {
+  let entries = {};
+  try {
+    const j = JSON.parse(fs.readFileSync(knownPath(root), 'utf8'));
+    if (j && j.entries && typeof j.entries === 'object') entries = j.entries;
+  } catch { /* 没有就新建 */ }
+  const now = new Date().toISOString();
+  for (const fp of fps) if (!entries[fp]) entries[fp] = { first: now, note: note || '' };
+  const body = JSON.stringify({ at: now, entries }, null, 2) + String.fromCharCode(10);
+  try {
+    fs.mkdirSync(path.join(root, 'memory'), { recursive: true });
+    const tmp = knownPath(root) + '.tmp';
+    fs.writeFileSync(tmp, body, 'utf8');
+    fs.renameSync(tmp, knownPath(root));
+    return { ok: true, count: fps.length };
+  } catch (e) { return { ok: false, err: String(e.message || e).slice(0, 120) }; }
+}
+
 export function readLedger(root) {
   try {
     return fs.readFileSync(ledgerPath(root), 'utf8').split(String.fromCharCode(10)).filter(Boolean).map((l) => JSON.parse(l));
@@ -81,6 +117,16 @@ export async function signinAll(root, opts = {}) {
     results.push(r);
   }
   const bad = results.filter((r) => !GOOD.has(r.state) && !READY.has(r.state));
+  // 分档（2026-11-29）：以前只有 0 / 5，于是「早就知道签不了」每天都把任务计划染红，
+  // 红到没人看的时候，真正新坏的通道也一起被忽略。现在三档：
+  //   0 = 全绿；5 = 有新问题（人得看一眼）；6 = 只有已知问题（签名过，别吵）。
+  let accepted = null;
+  if (opts.acceptKnown && bad.length) {
+    accepted = acceptKnown(root, bad.map(fpOf), opts.note || '人工接管为已知签不了');
+  }
+  const known = accepted && accepted.ok ? readKnown(root) : readKnown(root);
+  const newBad = bad.filter((r) => !known.has(fpOf(r)));
+  const knownBad = bad.filter((r) => known.has(fpOf(r)));
   const run = {
     at: started,
     statusOnly: !!opts.statusOnly,
@@ -89,7 +135,7 @@ export async function signinAll(root, opts = {}) {
   const led = opts.statusOnly ? { ok: true, skipped: true } : appendLedger(root, run);
   return {
     ok: bad.length === 0,
-    exit: bad.length === 0 ? 0 : 5,
+    exit: bad.length === 0 ? 0 : (newBad.length ? 5 : 6),
     at: started,
     results,
     ledger: led,
@@ -97,6 +143,10 @@ export async function signinAll(root, opts = {}) {
       total: results.length,
       good: results.filter((r) => GOOD.has(r.state)).length,
       bad: bad.length,
+      newBad: newBad.length,
+      knownBad: knownBad.length,
+      knownFile: KNOWN_REL.replace(/\\/g, '/'),
+      accepted: accepted ? (accepted.ok ? accepted.count : -1) : null,
       points: results.reduce((s, r) => s + (Number(r.points) || 0), 0),
     },
   };
@@ -119,6 +169,14 @@ export function formatSignin(r) {
     if (x.next) L.push('    下一步：' + x.next);
   }
   L.push('合计 ' + s.total + ' 个通道：' + s.good + ' 正常 / ' + s.bad + ' 有问题' + (s.points ? ' · 新领 ' + s.points + ' 分' : ''));
+  // 分档说明（2026-11-29）：只报「几个有问题」不够 —— 早就知道的坏 和 今天新坏的 要用不同语气，
+  // 否则任务计划天天红，人就不看了。这两行就是区分它们的地方。
+  if (s.bad) {
+    if (s.newBad) L.push('新坏 ' + s.newBad + ' 个（要人看，退出码 5）');
+    if (s.knownBad) L.push('已知坏 ' + s.knownBad + ' 个（人工接管过，退出码 6 不吵）· 账本 ' + (s.knownFile || 'memory/signin-known.json'));
+    if (s.accepted === -1) L.push('接管失败：写不进 ' + (s.knownFile || 'memory/signin-known.json') + '（检查目录权限）');
+    else if (s.accepted) L.push('本次接管 ' + s.accepted + ' 个为已知');
+  }
   if (!r.statusOnly && r.ledger && r.ledger.ok && !r.ledger.skipped) L.push('已记账：memory/signin.jsonl');
   if (!r.statusOnly && r.ledger && r.ledger.ok === false) L.push('记账失败（不影响已领到的分）：' + r.ledger.err);
   return L.join(String.fromCharCode(10));

@@ -37,9 +37,22 @@ t('单通道拐点 6 / 编队总上限 14', () => {
   assert.equal(clampFanoutParts(0), 1);
 });
 
-t('3 路全给 codebuddy（质量优先，不为了免费去开本地小模型）', () => {
+t('3 路 = 三条不同通道各一路（异源 > 单通道堆量），且不开低质量小模型', () => {
+  // 2026-11-29 两次改口径，都记在这里，别再回头踩：
+  //   版本 0（原始）：codebuddy×3 —— 理由是「质量优先，不为了免费去开本地小模型」。
+  //   版本 1：codebuddy×1 + qoder×2 —— 因为 3761 次调用里 codebuddy 占 81.7%，
+  //            qoder 同 quality 3、免费，只被用过 3 次（用户原话「我积分一大堆呢」）。
+  //   版本 2（当前）：codebuddy×1 + qoder×1 + deepseek×1 —— laneReady 加了 role 参数之后
+  //            deepseek 能当写手了（spot 实测 5/5 活、453ms，全通道最快），而三路分给三条
+  //            不同通道，比把两路堆在同一条上更符合 fanout 的本意（异源并行、互相兜底）。
+  // 未变的口径：低质量档（ollama quality 1）永远不主动开 —— 见下一条测试。
   const { plan } = planLanes(3);
-  assert.deepEqual(plan.map((p) => p.lane + 'x' + p.count), ['codebuddyx3']);
+  assert.deepEqual(plan.map((p) => p.lane + 'x' + p.count), ['codebuddyx1', 'qoderx1', 'deepseekx1']);
+});
+
+t('低质量档仍不主动开（ollama 不会被 3 路挤进来）', () => {
+  const { plan } = planLanes(3);
+  assert.equal(plan.some((p) => p.lane === 'ollama'), false);
 });
 
 t('10 路：codebuddy 6 + ollama 溢出 4', () => {

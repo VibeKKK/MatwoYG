@@ -40,6 +40,13 @@ export function rewriteTestImports(testSource, unitRel, opts = {}) {
   let hits = 0;
   const out = src.replace(re, (mm, lead, q, spec) => {
     if (!spec.startsWith('.')) return mm;
+    // 候选零：包根自引用 require('.') / require('./') —— 指向源码文件本身。
+    // 旧实现直接放过，于是 dlv 这类「main 指向 dist/、源码在 index.js」的包在隔离目录里
+    // require('.') 拿到空对象（2026-11-29 实测：TypeError: delve is not a function）。
+    if (spec === '.' || spec === './') {
+      hits += 1;
+      return lead + q + './' + String(unitRel).split(path.sep).join('/') + q;
+    }
     // 候选一：按「测试在 test/ 下」解析（../lib/x.mjs → lib/x.mjs）
     const norm = path.posix.normalize(spec.replace(/^\.\.\//, '').replace(/^\.\//, ''));
     if (inUnitDir(norm)) {

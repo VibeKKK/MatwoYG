@@ -49,7 +49,10 @@ test('只有含糊词且过短判 REVISE', () => {
 });
 
 test('没给反证：warn（UNSURE）而不是 fail —— 老通道给不了', () => {
-  const r = assay(toClaim({ id: 'e', text: J(['ANSWER: 结论是 X。', 'EVIDENCE: 读了 lib/x.mjs:9 看到的。']) }));
+  // 2026-11-29 修存量红：原来 ANSWER 只有「结论是 X。」，去掉标点剩 4 字符，
+  // 被 stubAnswer（门槛 8，2026-11-25 从 12 降下来）先判死 —— 用例本意测「缺 falsify」，
+  // 却一直在测另一个判据。把 ANSWER 写足，让它只测本意。
+  const r = assay(toClaim({ id: 'e', text: J(['ANSWER: 结论是 X，因为那一行真的这么写。', 'EVIDENCE: 读了 lib/x.mjs:9 看到的。']) }));
   assert.equal(r.verdict, V.unsure);
 });
 

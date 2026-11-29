@@ -80,6 +80,7 @@ import { scoreRecord, appendScore, readScore, summarizeScores, dailyTrend, delta
 import * as OPENQ from './lib/openq-cli.mjs';
 import * as GRANTS from './lib/grants-cli.mjs';
 import * as TRUTH from './lib/truth-cli.mjs';
+import * as EXT from './lib/external-truth.mjs';
 import { makeTruthVerb } from './lib/truth-verb.mjs';
 import * as BRIEF from './lib/brief-cli.mjs';
 import * as DECIDE from './lib/decision.mjs';
@@ -290,7 +291,7 @@ function orchestraSupervised(argv, opts = {}) {
 
 // 退出码表（定死，别让调用方靠读文案猜）：
 //   0 成功 / 2 用法错 / 3 前置不满足 / 4 验收不过 / 5 通道错 / 6 预算超
-const EXIT = { ok: 0, usage: 2, precondition: 3, accept: 4, channel: 5, budget: 6 };
+const EXIT = { ok: 0, usage: 2, precondition: 3, accept: 4, channel: 5, budget: 6, internal: 6 };
 
 function die(msg, code = 2) {
   console.log(msg);
@@ -2265,7 +2266,10 @@ const cmdSignin = async (args = [], RESULT = { data: {} }) => {
     for (const row of out.rows) console.log('  ' + String(row.status || 'ERR').padStart(3) + '  ' + row.path + '  ' + row.hint);
     return EXIT.ok;
   }
-  const r = await signinAll(HERE, { only, statusOnly });
+  // --accept-known：把「这次算坏的通道」人工接管为已知签不了（下次起退出码 6，不再每天报红）。
+  // 必须显式给 —— 自动学习等于「第一次坏就闭嘴」，恰好丢掉最该看见的那一次。
+  const acceptKnown = args.includes('--accept-known');
+  const r = await signinAll(HERE, { only, statusOnly, acceptKnown });
   if (r.ok === false && !r.results) {
     console.log('签到：' + r.reason);
     RESULT.data.signin = { ok: false, reason: r.reason };
@@ -2555,6 +2559,37 @@ const cmdDispatch = async (args = [], RESULT = { data: {} }) => {
 
 const cmdTruth = makeTruthVerb({ EXIT, HERE, truth: TRUTH, get jsonMode() { return JSON_MODE; } });
 
+/**
+ * external —— 外部真值导线（A4 / J1 P0，2026-11-29 用户拍板接本仓库测试套件）。
+ * 为什么单独一个动词：它是整套体系里唯一「结论不由我们自己下」的入口。
+ * 每天只收 N 次提交（默认 2）—— 稀缺不是为了省钱，是为了验「想交东西的人真的存在」。
+ */
+async function cmdExternal(args = [], R = RESULT) {
+  const subs = ['run', 'show', 'list', 'ls'];
+  const sub = (args.find((a) => subs.includes(String(a).toLowerCase())) || 'show').toLowerCase();
+  if (sub === 'run') {
+    const r = EXT.runExternal(process.cwd(), {});
+    R.data = { external: r };
+    if (JSON_MODE) { process.stdout.write(JSON.stringify(r, null, 2) + String.fromCharCode(10)); return r.ok ? EXIT.ok : EXIT.accept; }
+    console.log(EXT.formatRun(r));
+    return r.judgeable ? (r.ok ? EXIT.ok : EXIT.accept) : EXIT.accept;
+  }
+  if (sub === 'list' || sub === 'ls') {
+    const led = EXT.readLedger(process.cwd());
+    const rows = led.rows.slice(-10);
+    R.data = { external: { sub: 'list', rows, path: led.path, bad: led.bad } };
+    if (JSON_MODE) { process.stdout.write(JSON.stringify(R.data.external, null, 2) + String.fromCharCode(10)); return EXIT.ok; }
+    if (!rows.length) { console.log('还没有提交记录。第一次：atwo external run（每天 ' + EXT.perDay(process.cwd()) + ' 次配额）'); return EXIT.ok; }
+    for (const r of rows) console.log(r.day + '  ' + r.verdict + '  ' + r.pass + '过/' + r.fail + '红  ' + r.ms + 'ms  ' + r.at);
+    return EXIT.ok;
+  }
+  const s = EXT.formatShow(process.cwd());
+  R.data = { external: { sub: 'show', quota: s.quota, days: s.days, fullDays: s.full, usedDays: s.anyUse, perDay: s.perDay, ledger: s.ledger, bad: s.bad } };
+  if (JSON_MODE) { process.stdout.write(JSON.stringify(R.data.external, null, 2) + String.fromCharCode(10)); return EXIT.ok; }
+  console.log(s.text);
+  return EXIT.ok;
+}
+
 const cmdBrief = (args = [], RESULT = { data: {} }) => {
   const b = BRIEF.run(HERE);
   RESULT.data.brief = b;
@@ -2629,7 +2664,7 @@ async function cmdLane(args = [], R = RESULT) {
   return p.lane ? EXIT.ok : EXIT.accept;
 }
 
-const table = { dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, reconcile: cmdReconcile, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
+const table = { dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, reconcile: cmdReconcile, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {
@@ -2724,11 +2759,18 @@ if (verb === 'caps' || verb === 'spec' || verb === 'capabilities') {
 }
 if (JSON_MODE) {
   RESULT.verb = verb;
-  RESULT.exitCode = code == null ? EXIT.ok : code;
+  // 失败分支不得退 0：verb 没给退出码但有 error，就是内部失败（2026-11-29 审计 P0-1）
+  RESULT.exitCode = code == null ? (RESULT.error ? EXIT.internal : EXIT.ok) : code;
   RESULT.ok = RESULT.exitCode === EXIT.ok;
   RESULT.log = RESULT.log.trimEnd();
   process.stdout.write = realWrite;
   realWrite(JSON.stringify(RESULT, null, 2) + String.fromCharCode(10));
   process.exit(RESULT.exitCode);
 }
+if (code == null && RESULT.error) {
+  // 人类模式也必须说话：失败静默退 0 曾让「通道不存在」变成一次无声的成功（2026-11-29 审计 P0-1）
+  console.error(RESULT.error);
+  process.exit(EXIT.internal);
+}
+if (RESULT.error && !RESULT.log) console.error(RESULT.error);
 process.exit(code == null ? EXIT.ok : code);

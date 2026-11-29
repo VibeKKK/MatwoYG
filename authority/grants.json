@@ -1,6 +1,6 @@
 {
   "contract": "atwo-grants/1",
-  "version": 2,
+  "version": 5,
   "owner": "YG",
   "defaults": {
     "partsMax": 8,
@@ -11,9 +11,49 @@
       "ollama",
       "codebuddy",
       "workbuddy",
-      "trae"
+      "trae",
+      "qoder",
+      "deepseek"
     ],
     "until": "2026-12-31"
   },
-  "grants": {}
+  "truthDefinition": {
+    "authority": "YG",
+    "rule": "「什么算对」只有 YG 能改。受保护清单见 lib/truth-authority.mjs 的 TRUTH_FILES：vm/oracle-contract.json、vm/export-contract.mjs、vm/judge.mjs、lib/consistency.mjs、assay/tests.mjs、assay/verdict.mjs。任何一处被改动，必须在 truthEdits 里留一条记录（file + by + at + why），否则 atwo gate 直接判红。",
+    "why": "这份定义被改一次，之前所有结论同时失效 —— 它是整套体系里唯一不能由干活的人自己调的参数。",
+    "since": "2026-11-29",
+    "decidedBy": "用户拍板 Q5 = 只有你（2026-11-29T03:58Z）"
+  },
+  "truthEdits": [
+    {
+      "file": "assay/tests.mjs",
+      "by": "YG（2026-11-29 委托执行 A 组，m01320「按照你推荐的来」）",
+      "at": "2026-11-29",
+      "why": "A1 强制引用：fileAnchor 判据原来只看 FALSIFY，而契约写的是「EVIDENCE 或 FALSIFY 至少一处」，判据与契约不一致会把照契约写引用的产物判死；改成两处任一命中。同一次改动顺手修了该文件里一条存量红测试数据（ANSWER 过短触发 stubAnswer）。"
+    }
+  ],
+  "external": {
+    "submitPerDay": 2,
+    "suite": "test/ 里 10 个纯逻辑测试（清单见 lib/external-truth.mjs 的 SUITE）",
+    "deathCriteria": "连续 8 天每天配额被用满 → 导线有效，继续接外部仓库；只要有一天剩着 → P1/P2/P3 全不做",
+    "since": "2026-11-29",
+    "decidedBy": "用户拍板 Q4 = 本仓库自己的测试套件（2026-11-29T03:58Z）",
+    "why": "先证明『外面的东西能判我们』这件事本身成立，再谈接谁的仓库。自己审自己有自证风险，所以真值用断言而不是用分数，并且判据文件受 truth-authority 闸门保护。"
+  },
+  "grants": {},
+  "laneNotes": {
+    "qoder": {
+      "addedBy": "YG（2026-11-29 口述「大部分通道没见你用过，我积分一大堆呢」）",
+      "at": "2026-11-29",
+      "why": "免费、能读能写、quality 3；此前只被用过 3 次，是被授权名单挡在外面，不是不能干。"
+    },
+    "deepseek": {
+      "addedBy": "YG（2026-11-29 口述「大部分通道没见你用过，我积分一大堆呢」）",
+      "at": "2026-11-29",
+      "why": "atwo spot --all 实测 5/5 活、中位 453ms（8 条通道最快），此前被 laneReady 的 http 一刀切连写手一起判死。laneReady 现在分角色：当父审仍 false（读不到源码给不出可核对引文），当写手 true。按 token 计费，故 planLanes 让它排在免费通道之后吃剩余路。",
+      "limit": "只当写手；当父审读不到文件，父审仍走 codebuddy/qoder。"
+    },
+    "codex": "未放：本机 app-server 初始化被拒（os error 5），需 CODEX_LANE=1 且先修 app-server，放了也是必挂。",
+    "doubao": "未放：DB_EXE 未指向可执行文件，装了也起不来。"
+  }
 }

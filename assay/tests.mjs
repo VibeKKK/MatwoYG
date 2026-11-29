@@ -28,7 +28,15 @@ const ECHO_MARKS = ['<结论', '<你是从哪个文件', '<如果这轮我错了
 // 「0.63 倍」都能过，可它们拿什么去核？真正的可核锚只有一种：某个文件的某一行的原文。
 // 但这条判据不能对所有人开：owta 判的是世界里发生的事（why），本来就没有文件行号。
 // 所以用 ctx.wantFileAnchor 显式打开，缺省关 —— 不开就不罚，别把没求过的东西判死。
-const FILE_LINE_RE = /[A-Za-z0-9_\-./]+\.(?:mjs|js|json|md|txt|py|ps1|html|yml|yaml)(?::\d{1,6}|#L\d{1,6})/;
+// 2026-11-29（实测 deepseek 被误判）：prompt 的「引用」小节写的是「写「路径:行号」」，
+// 但同一份 prompt 的内联文件分支又写「只有一个文件时不写文件名也算数（写「第 16 行」）」。
+// 判据只认「路径:N」，于是照第二句话说「lib/x.mjs 第 67 行」的产物被判成「没有引用」——
+// 规则允诺的写法被判死，等于对听话的模型罚款。
+// 现在三种形状都认：path:N / path#LN / 「path 第 N 行」（中间的冒号可省，中英文都行）。
+const FILE_LINE_RE = /[A-Za-z0-9_\-./]+\.(?:mjs|js|json|md|txt|py|ps1|html|yml|yaml)(?::\d{1,6}|#L\d{1,6}|\s*[:：]?\s*第\s*\d{1,6}\s*行)/;
+// 纯「第 N 行」：只有在「内联文件正好一份」时才是唯一所指（prompt 就是这么允诺的），
+// 靠 ctx.inlineCount 显式打开 —— 没给内联清单时它指的可能是任何一个文件，不能算锚。
+const BARE_LINE_RE = /第\s*\d{1,6}\s*行/;
 
 export const TESTS = [
   {
@@ -129,8 +137,14 @@ export const TESTS = [
       if (!ctx || ctx.wantFileAnchor !== true) return null;
       const f = String(c.falsify || '').trim();
       if (!f) return null; // 没给反证归 falsify 那条管
-      if (FILE_LINE_RE.test(f)) return null;
-      return '反证里没有一条「文件:行号」—— 我核不了它错在哪，这条反证等于没写；改成「某某文件第几行如果其实是…那我就错了」';
+      // 2026-11-29（A1「强制」）：契约写的是「EVIDENCE 或 FALSIFY 至少一处给路径:行号」，
+      // 判据却只看 falsify —— 规则与判据不一致时，模型照着契约在 EVIDENCE 里给引用会被判死。
+      // 现在两处任一命中都算：引用写在哪不重要，能不能核才重要。
+      const all = [c.evidence, c.falsify].map((x) => String(x || '')).join('\n');
+      if (FILE_LINE_RE.test(all)) return null;
+      // 内联单一文件时，「第 N 行」也是可核的（左列就是真实行号，父审翻得到）。
+      if (ctx.inlineCount === 1 && BARE_LINE_RE.test(all)) return null;
+      return 'EVIDENCE 与 FALSIFY 里都没有「文件:行号」—— 我核不了它错在哪，这条反证等于没写；改成「某某文件第几行如果其实是…那我就错了」';
     },
   },
   {

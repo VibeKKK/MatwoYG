@@ -11,6 +11,33 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { rewriteTestImports } from './paths.mjs';
+
+/**
+ * 用「重写后的测试」再验一次。
+ * 为什么需要：有些包的测试写 `require('.')`，而 package.json 的 main 指向构建产物
+ * （dlv 的 dist/dlv.js）。原样跑必然拿不到实现（2026-11-29 实测 TypeError），
+ * 但重写成 require('./index.js') 后它就是一份合法判官 —— 只是得在临时文件里跑。
+ */
+function verifyWithRewrite(repo, testRel, unitRel) {
+  let src;
+  try { src = fs.readFileSync(path.join(repo, testRel), 'utf8'); } catch { return null; }
+  let out;
+  try {
+    out = rewriteTestImports(src, unitRel, { repo, testDir: path.join(repo, path.dirname(testRel)) });
+  } catch { return null; }
+  if (!out || out === src) return null;
+  const ext = path.extname(testRel) || '.js';
+  const tmp = path.join(repo, '.seam-verify-' + Date.now().toString(36) + ext);
+  try {
+    fs.writeFileSync(tmp, out, 'utf8');
+    return runTest(tmp, repo);
+  } catch {
+    return null;
+  } finally {
+    try { fs.unlinkSync(tmp); } catch { /* 清不掉不影响结论 */ }
+  }
+}
 
 // node --test 的机器可读摘要（别人的仓库常用这个，不打印「N 通过 / M 失败」）
 const NODE_TEST_RE = /^\u2139\s*pass\s+(\d+)[\s\S]*?^\u2139\s*fail\s+(\d+)/m;
@@ -83,8 +110,9 @@ export function importOfTest(testSource, unitRel) {
   const base = path.basename(unitRel);
   for (const line of String(testSource).split(/\r?\n/)) {
     if (!/^\s*import\s/.test(line) && !/require\(\s*['"]/.test(line)) continue;
-    if (!line.includes(base)) continue;
-    return line.trim();
+    if (line.includes(base)) return line.trim();
+    // 包根自引用：require('.') / require('./') 就是在要这个包自己的 main 源码
+    if (/require\(\s*['"]\.\/?['"]\s*\)/.test(line)) return line.trim();
   }
   return null;
 }
@@ -137,8 +165,9 @@ export function findSeams(repo, { dirs = ['lib'], limit = 200 } = {}) {
     for (const m of src.matchAll(IMP_RE)) {
       const spec = m[2];
       if (!spec.startsWith('.')) continue;
-      const base = path.basename(spec).replace(/\.(mjs|cjs|js|ts)$/, '');
-      if (!base) continue;
+      const base0 = path.basename(spec).replace(/\.(mjs|cjs|js|ts)$/, '');
+      // 包根自引用（require('.')) 认成 index —— 大多数包源码就叫 index.js
+      const base = base0 === '' || base0 === '.' ? 'index' : base0;
       if (!testsByBase.has(base)) testsByBase.set(base, []);
       const arr = testsByBase.get(base);
       if (!arr.includes(t.rel)) arr.push(t.rel);
@@ -196,6 +225,9 @@ export function findSeams(repo, { dirs = ['lib'], limit = 200 } = {}) {
         if (!importOfTest(src0, unitRel)) continue;
         const rr = runTest(candAbs, repo);
         if (rr.ok) { testRel = cand; r = rr; break; }
+        // 原样跑不绿时，试「重写后的测试」（包根 require('.') 这类）
+        const rr2 = verifyWithRewrite(repo, cand, unitRel);
+        if (rr2 && rr2.ok) { testRel = cand; r = rr2; break; }
         if (!r) r = rr;
       }
       if (!testRel || !r) continue;

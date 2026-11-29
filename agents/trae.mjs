@@ -1,7 +1,7 @@
 // Trae 驱动：把一句话送进 Trae 的 Agent 面板，等它干完，把「新增的回复」拿回来
 // 原理：Trae 是 Electron，用 --remote-debugging-port 开 CDP，直接操作 DOM。
 // 由 Trae 自己评审过一轮（reviews/trae-review-trae.mjs.md），下面按它的意见修了 1/2/3/4/5/9 条。
-import { attach } from '../lib/cdp.mjs';
+import { attach, attachUrl } from '../lib/cdp.mjs';
 import { nextModelFor } from '../lib/models.mjs';
 import { watchUsage } from '../lib/traectl.mjs';
 import { spawn } from 'node:child_process';
@@ -173,7 +173,16 @@ async function typeInto(c, text) {
   throw new Error('输入没进去（读回不匹配）：' + last.slice(0, 60));
 }
 
-/** 等某个 CDP 目标出现（Trae 刚启动时窗口还没建，直接 attach 会 no target） */
+// 2026-11-29 实测（196s 空占位的真因）：Trae 3.x 把 Agent 面板的页面标题从含 "Agent"
+// 改成了「我的助理」，而这里一直按 title.includes('Agent') 找目标 —— 目标永远不出现，
+// waitForTarget 白等 90s 抛错、上层再来一轮，凑出 196s，最后交回一条空占位。
+// 标题会随会话/版本变（豆包那边早就踩过这个坑，见 lib/cdp.mjs 的 findTargetByUrl 注释），
+// 所以真正的身份判据只能是**页面 URL**：Agent 面板固定是 .../solo/solo-lite.html。
+const AGENT_URL_PART = 'solo-lite';
+const AGENT_TITLE_PARTS = ['Agent', '我的助理', 'TRAE', 'Trae'];
+
+/** 等某个 CDP 目标出现（Trae 刚启动时窗口还没建，直接 attach 会 no target）。
+ *  匹配顺序：先按 title 前缀（老版本 Trae），再按 URL 片段（3.x 之后的真实身份）。 */
 async function waitForTarget(port, titlePart, timeoutMs = 90000) {
   const t0 = Date.now();
   let last = [];
@@ -181,12 +190,20 @@ async function waitForTarget(port, titlePart, timeoutMs = 90000) {
     try {
       const list = await (await fetch(`http://localhost:${port}/json/list`)).json();
       last = list;
-      const hit = list.find(t => t.type === 'page' && (t.title || '').includes(titlePart));
+      const titles = [titlePart].concat(AGENT_TITLE_PARTS);
+      const hit = list.find(t => t.type === 'page' && titles.some(p => p && (t.title || '').includes(p)))
+        || list.find(t => t.type === 'page' && String(t.url || '').includes(AGENT_URL_PART));
       if (hit) return hit;
     } catch { /* 端口刚开、/json/list 还没就绪 */ }
     await sleep(700);
   }
-  throw new Error(`等了 ${timeoutMs}ms 也没见到 "${titlePart}" 目标；当前有: ` + last.map(t => t.title || '(空)').join(' | '));
+  throw new Error(`等了 ${timeoutMs}ms 也没见到 "${titlePart}" 目标（也没找到 url 含 ${AGENT_URL_PART} 的页面）；当前有: ` + last.map(t => (t.title || '(空)') + ' <' + String(t.url || '').slice(-40) + '>').join(' | '));
+}
+
+/** 连 Agent 面板：title 对不上时按 URL 兜底 —— 标题是界面文案，URL 才是身份。 */
+async function attachAgent(port) {
+  try { return await attach(port, 'Agent'); }
+  catch { return await attachUrl(port, AGENT_URL_PART); }
 }
 
 /**
@@ -556,7 +573,7 @@ export async function askTrae(prompt, opts = {}) {
   }
   // 端口开了不等于窗口建好了，等 Agent 面板目标出现再连
   await waitForTarget(opts.port ?? PORT, 'Agent', opts.bootTimeoutMs ?? 90000);
-  let c = await attach(opts.port ?? PORT, 'Agent');   // 二级自愈重启客户端后会重连，所以不能是 const
+  let c = await attachAgent(opts.port ?? PORT);   // 二级自愈重启客户端后会重连，所以不能是 const
   try {
     if (!await inputSelectorReady(c)) throw new Error('Trae Agent 面板没就绪');
 
@@ -723,17 +740,44 @@ export async function askTrae(prompt, opts = {}) {
     // 实测症状：问「你是哪个大模型」，10.9 秒就「收工」，addedText 是「思考中」三个字 ——
     // Trae 流式渲染会先吐一个「思考中」占位，结构信号那时恰好回 idle，于是被当成答案。
     // 这类词一共有三种来源：思考占位、生成占位、以及只剩渲染骨架时的 TRAE/由AI生成/百分比。
+    // 2026-11-29 修（第三处）：target 匹配修好之后，trae 14.5 秒就「收工」，交回来的却是
+    // 「正在推进中」—— Trae 新版把进度提示换成了这句话，旧词表里没有，于是界面状态被当成答案
+    // （ok:true，内容是占位）。两处加固：① 词表补「正在推进/推进中/正在处理/处理中」；
+    // ② 先把省略号等装饰抹掉再判（「正在推进中…」「正在处理。」都是同一类）。
+    // 仍是白名单式匹配 + 末尾「短且以正在开头」的兜底，不做「含关键词就算占位」的宽判 ——
+    // 真答案里出现「正在处理」是常事，宽判会把正确答案扔掉。
     const looksChrome = (s) => {
-      const t = String(s || '').replace(/\s+/g, '');
+      const t = String(s || '').replace(/[\s.…·。、]+/g, '');
       if (!t) return true;
-      return /^(?:思考中|正在思考|思考过程|生成中|正在生成|正在回答|TRAE|由AI生成|\d+%)+$/.test(t);
+      if (/^(?:思考中|正在思考|思考过程|生成中|正在生成|正在回答|正在推进|推进中|正在处理|处理中|TRAE|由AI生成|\d+%)+$/.test(t)) return true;
+      // 兜底只收「正在 + 很短 + 无冒号逗号」的形态：真答案常带标点（「正在处理，风险有三点…」），
+      // 那种不能判成界面词，否则会把正确答案扔掉、一直等到超时。
+      return t.length <= 10 && /^正在/.test(t) && !/[，,：:]/.test(t);
+    };
+    // 2026-11-29 新增：Trae 会「先叙述再干活」。
+    // 实测（修好 target + 界面词之后）：14.6 秒收工，拿到
+    //   「上次只在 Documents 下找过，这次我把范围放大再找一遍，找到就给你一句话结论。」
+    // 这不是占位文案，是**过程叙述** —— 它明说还要继续干。当成答案交上去，
+    // 下游（尤其父审）就只能拿一句「我还在找」去判 PASS/REVISE。
+    // 判据刻意窄：短 + 第一人称主观动作 + 未来承诺，且没有「结论：」这类落地标记。
+    // 宽判会把真答案扔掉，这里宁可漏判也别误杀。
+    const looksProgressNarration = (s) => {
+      const t = String(s || '').trim();
+      if (!t || t.length > 120) return false;
+      if (/(?:结论|答案|总结|判定)[：:]/.test(t)) return false;
+      if (!/(?:我(?:再|先|来|去|把|翻|查)|让我|接下来我)/.test(t)) return false;
+      // 词表按实测补：Trae 的说法在变（「找到就给你」「然后给你一句话结论」「先确认一下进度」），
+      // 所以除了固定词，再放一条「给你…结论 / 确认…进度 / 回结果」的形状。
+      return /(?:找到就|再(?:给|找|看|跑|确认)|稍后|待会|马上|一会儿|先给你|再给你|等我|给你.{0,8}结论|确认.{0,6}进度|回结果)/.test(t);
     };
     if (looksChrome('思考中') !== true || looksChrome('豆包') !== false) {
       // 自检：这段正则如果写歪了，收工会立刻失效或永远收不了工。宁可当场炸，也别静默错。
       throw new Error('looksChrome 自检失败');
     }
 
-    let lastText = '', stableSince = Date.now(), sawBusy = false, finished = false;
+    // graceUsed：过程叙述只宽限一次（多等一段），不设成循环 —— 否则「永远还在找」会拖到超时。
+    let lastText = '', stableSince = Date.now(), sawBusy = false, finished = false, graceUsed = false;
+    const GRACE_MS = Number(process.env.ORCH_TRAE_GRACE_MS || 14000);
     // 2026-11-14 新增：结构信号判定收工时，当场把容器文本抓下来存这里。
     // 为什么必须在循环里抓：Trae 的会话列表是虚拟化的，收工后再读一次，turns 可能从 10 掉到 2
     // （会话被切走/重排），`grew` 判据（2 > 10）为假 → 最终取到的答案是空串（实测 len=0）。
@@ -827,6 +871,14 @@ export async function askTrae(prompt, opts = {}) {
           await sleep(600);
           continue;
         }
+        if (!graceUsed && looksProgressNarration(pick)) {
+          graceUsed = true;
+          console.error('[finish] 结构信号 idle 但内容是过程叙述，宽限 ' + GRACE_MS + 'ms：' + String(pick).slice(0, 60));
+          lastText = '';
+          stableSince = Date.now();
+          await sleep(GRACE_MS);
+          continue;
+        }
         if (len2 > 0 && (isFresh || len2 > String(prompt).length + 5) && !looksEcho(pick)) {
           // 2026-11-15 新增（A2）：Trae 流式渲染会短暂回 idle，若此时文本停在
           // `encoding='` 这种半截处就被判收工 → 下游 py_compile 报 unterminated string。
@@ -908,7 +960,7 @@ export async function askTrae(prompt, opts = {}) {
             try {
               await restartTrae({ port: opts.port ?? PORT, waitMs: opts.bootTimeoutMs ?? 90000 });
               try { c.close(); } catch { /* 旧 ws 随进程一起死了，忽略 */ }
-              c = await attach(opts.port ?? PORT, 'Agent');
+              c = await attachAgent(opts.port ?? PORT);
               if (!await inputSelectorReady(c)) throw new Error('重启后输入框仍没就绪');
               const nc3 = await clickNewTask({ port: opts.port ?? PORT });
               if (!nc3.ok) console.error('[恢复2] 开新对话失败：' + nc3.reason);
@@ -952,6 +1004,22 @@ export async function askTrae(prompt, opts = {}) {
           if (looksTruncated(cand)) {
             if (DEBUG) console.error('[finish] 文本稳定但看起来是半截，重置计时继续等');
             stableSince = Date.now();
+            continue;
+          }
+          // 2026-11-29 修（稳定分支漏了界面词）：结构信号分支（上面 idle && active）查过 looksChrome，
+          // 这条「文本稳定到 settleMs」的分支却没查 —— 「正在推进中」稳定 800ms 就被当答案收工，
+          // 实测 14.6s 返回 ok:true 内容是那五个字。两条收工路径必须用同一把尺。
+          if (looksChrome(cand)) {
+            if (DEBUG) console.error('[finish] 文本稳定但只是界面占位（' + String(cand).slice(0, 12) + '），重置计时继续等');
+            stableSince = Date.now();
+            continue;
+          }
+          if (!graceUsed && looksProgressNarration(cand)) {
+            graceUsed = true;
+            console.error('[finish] 读到的是过程叙述（它还在干活），宽限 ' + GRACE_MS + 'ms 再收工：' + String(cand).slice(0, 60));
+            lastText = '';
+            stableSince = Date.now();
+            await sleep(GRACE_MS);
             continue;
           }
           finished = true;
@@ -1016,7 +1084,9 @@ export async function askTrae(prompt, opts = {}) {
     // 其实是 prompt 自己，于是 rows 里出现「FAIL 但 text 是题目原文」；偶尔还会拿到上一题的答案。
     // 这里加一道终检：如果抽出来的内容基本就是 prompt 本身（或短得不像答案），继续等答案。
     {
-      for (let i = 0; i < 28 && looksEcho(added); i++) {
+      // 2026-11-29 修：终检原来只挡「回声」（等于 prompt），没挡「界面占位」。
+      // 收工路径有三条，只要有一条漏判，占位文案就会从这里溜出去变成 ok:true 的答案。
+      for (let i = 0; i < 28 && (looksEcho(added) || looksChrome(added)); i++) {
         await sleep(700);
         const a2 = await readAnswers(c);
         const cand = cleanCodeChrome(extractReply(a2.text || ''));
@@ -1196,7 +1266,7 @@ const SNAP_JS = `(() => {
 })()`;
 
 export async function snapshotTrae(opts = {}) {
-  const c = await attach(opts.port ?? PORT, 'Agent');
+  const c = await attachAgent(opts.port ?? PORT);
   try {
     const raw = await c.js(SNAP_JS);
     const s = JSON.parse(raw || '{}');
@@ -1212,7 +1282,7 @@ export async function snapshotTrae(opts = {}) {
 // 答案又完全一样时指纹也不变 —— 那种情况判不出来。开新对话让回合数归零，
 // 判据就重新变得可靠（实测：点击后 agentTurns/userTurns 都归 0）。
 export async function clickNewTask(opts = {}) {
-  const c = await attach(opts.port ?? PORT, 'Agent');
+  const c = await attachAgent(opts.port ?? PORT);
   try {
     // 2026-11-13 修：① 改成 CDP 真实鼠标点击（React 组件不认 JS .click()）
     //               ② 目标改成侧栏条目 `div.task-list-new-task-item`（3.4.18 实测坐标 12,56 276×34）
@@ -1248,7 +1318,7 @@ export async function clickNewTask(opts = {}) {
 }
 
 export async function peekTrae(opts = {}) {
-  const c = await attach(opts.port ?? PORT, 'Agent');
+  const c = await attachAgent(opts.port ?? PORT);
   try {
     return await pageText(c);
   } finally {
@@ -1410,7 +1480,7 @@ const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 /** 读出 trae 可选的模型（会自动关掉 Auto 开关再抓）。永不抛异常。 */
 export async function listModels(opts = {}) {
   let c;
-  try { c = await attach(opts.port ?? PORT, 'Agent'); } catch (e) {
+  try { c = await attachAgent(opts.port ?? PORT); } catch (e) {
     return { ok: false, models: [], reason: '连不上 Trae：' + String((e && e.message) || e).slice(0, 80) };
   }
   try {
@@ -1445,7 +1515,7 @@ export async function setModel(name, opts = {}) {
   const want = String(name == null ? '' : name).trim();
   if (!want) return { ok: false, from: null, to: null, reason: '没给模型名' };
   let c;
-  try { c = await attach(opts.port ?? PORT, 'Agent'); } catch (e) {
+  try { c = await attachAgent(opts.port ?? PORT); } catch (e) {
     return { ok: false, from: null, to: null, reason: '连不上 Trae：' + String((e && e.message) || e).slice(0, 80) };
   }
   try {

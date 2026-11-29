@@ -1,0 +1,321 @@
+{
+  "contract": "mg-rubric/1",
+  "version": 3,
+  "note": "v3（2026-11-29）：v2 跑到 89.1 分，其中判卷侧 100 —— 但 13 条判据里有 10 条只是 grep 源码里有没有这个字符串（写一行注释就能骗过）。v3 做三件事：① 修掉两条假绿（报警日志用 '.' 匹配任何内容；配额用退出码冒充『用满过』）② 加一条必然判 0 的判据：有没有人工复核记录（truth 证词链 byWho 是 external 2 / ai 27 / human 0 —— 我们的判定从来没人复核过，这是真的，就该扣分）③ 判卷侧存在类权重下调。",
+  "updatedAt": "2026-11-29",
+  "items": [
+    {
+      "id": "J1",
+      "group": "判卷侧",
+      "weight": 3,
+      "claim": "机械闸门能跑通且能给结论",
+      "check": {
+        "kind": "cmd",
+        "cmd": "node atwo.mjs gate --no-tests",
+        "expectExit": 0
+      },
+      "why": "地基"
+    },
+    {
+      "id": "J2",
+      "group": "判卷侧",
+      "weight": 2,
+      "claim": "闸门真的会判红",
+      "check": {
+        "kind": "grep",
+        "file": "lib/gate.mjs",
+        "pattern": "ok: false"
+      },
+      "why": "只会说绿的闸门等于没有"
+    },
+    {
+      "id": "J3",
+      "group": "判卷侧",
+      "weight": 3,
+      "claim": "引用核对代码在（存在）",
+      "check": {
+        "kind": "grep",
+        "file": "lib/real-batch.mjs",
+        "pattern": "citationRefs"
+      },
+      "why": "存在不等于核过，见 J3e"
+    },
+    {
+      "id": "J3e",
+      "group": "判卷侧",
+      "weight": 9,
+      "claim": "产物里真的写出过可核引用",
+      "check": {
+        "kind": "grep-dir",
+        "dir": ".atw/fanout",
+        "pattern": "\\.mjs:[0-9]+",
+        "min": 3
+      },
+      "why": "A1 的目标：引用落在产物里、指到具体行，而不是只写在契约里"
+    },
+    {
+      "id": "J4",
+      "group": "判卷侧",
+      "weight": 2,
+      "claim": "结论分三档",
+      "check": {
+        "kind": "grep",
+        "file": "lib/artifact-index.mjs",
+        "pattern": "verifiable"
+      },
+      "why": "不分档会把『像验过』当『验过』"
+    },
+    {
+      "id": "J5",
+      "group": "判卷侧",
+      "weight": 3,
+      "claim": "三值判定机 + 阈值外置",
+      "check": {
+        "kind": "file",
+        "path": "vm/oracle-contract.json"
+      },
+      "why": "阈值写死就能靠改数字变好看"
+    },
+    {
+      "id": "J6",
+      "group": "判卷侧",
+      "weight": 3,
+      "claim": "判据只有 owner 能改（进闸门）",
+      "check": {
+        "kind": "grep",
+        "file": "lib/gate.mjs",
+        "pattern": "truth-authority"
+      },
+      "why": "A5"
+    },
+    {
+      "id": "J7",
+      "group": "判卷侧",
+      "weight": 5,
+      "claim": "存在『结论不由我们下』的入口",
+      "check": {
+        "kind": "grep",
+        "file": "lib/external-truth.mjs",
+        "pattern": "DEATH_CRITERIA"
+      },
+      "why": "A4"
+    },
+    {
+      "id": "J8",
+      "group": "判卷侧",
+      "weight": 2,
+      "claim": "CLI 契约与实现有测试对照",
+      "check": {
+        "kind": "cmd",
+        "cmd": "node test/atwo_cli_spec.test.mjs",
+        "expectExit": 0
+      },
+      "why": "契约漂移过一次"
+    },
+    {
+      "id": "J9e",
+      "group": "判卷侧",
+      "weight": 7,
+      "claim": "闸门最近一次跑完是绿的（有日志）",
+      "check": {
+        "kind": "tail-has",
+        "path": ".atw/gate.log",
+        "pattern": "可以提交了",
+        "lines": 40
+      },
+      "why": "闸门存在但没人跑，等于没有"
+    },
+    {
+      "id": "G1",
+      "group": "干活侧",
+      "weight": 4,
+      "claim": "通道账本有历史",
+      "check": {
+        "kind": "ledger",
+        "path": ".atw/reputation.jsonl",
+        "min": 1
+      },
+      "why": "沉淀"
+    },
+    {
+      "id": "G2",
+      "group": "干活侧",
+      "weight": 3,
+      "claim": "父审换人代码在",
+      "check": {
+        "kind": "grep",
+        "file": "lib/fanout-run.mjs",
+        "pattern": "reviewCandidates"
+      },
+      "why": "四个通道都会挂"
+    },
+    {
+      "id": "G2e",
+      "group": "干活侧",
+      "weight": 6,
+      "claim": "换人真的发生过一次（产物里有 reviewFallbacks）",
+      "check": {
+        "kind": "grep-dir",
+        "dir": ".atw/fanout",
+        "pattern": "reviewFallbacks",
+        "min": 1
+      },
+      "why": "只有 codex→codebuddy 一次实测，这条要能自动发现『以后再没发生过』"
+    },
+    {
+      "id": "G3",
+      "group": "干活侧",
+      "weight": 3,
+      "claim": "漏票补问代码在",
+      "check": {
+        "kind": "grep",
+        "file": "lib/fanout-run.mjs",
+        "pattern": "fillMissingVotes"
+      },
+      "why": "8B 只回一条 JSON 是常态"
+    },
+    {
+      "id": "G3e",
+      "group": "干活侧",
+      "weight": 5,
+      "claim": "补票真的补到过（voteRetry 非空且补到了）",
+      "check": {
+        "kind": "grep-dir",
+        "dir": ".atw/fanout",
+        "pattern": "\"got\": *[1-9]",
+        "min": 1
+      },
+      "why": "至今实测两次都是 null —— 这条大概率是 0，那才是真相"
+    },
+    {
+      "id": "G4",
+      "group": "干活侧",
+      "weight": 3,
+      "claim": "报警脚本在",
+      "check": {
+        "kind": "file",
+        "path": "tools/alerts.mjs"
+      },
+      "why": "凭据过期 5 天没人知道"
+    },
+    {
+      "id": "G4e",
+      "group": "干活侧",
+      "weight": 5,
+      "claim": "报警真的报过（日志里有记录）",
+      "check": {
+        "kind": "tail-has",
+        "path": ".atw/alerts.log",
+        "pattern": "[error]",
+        "lines": 10
+      },
+      "why": "6 小时一次的静默通道，没触发过就不知道会不会响（原来用 \".\" 匹配任何内容 = 假绿）"
+    },
+    {
+      "id": "G5",
+      "group": "干活侧",
+      "weight": 5,
+      "claim": "提交配额真的被用满过（从账本算）",
+      "check": {
+        "kind": "quota-full",
+        "path": ".atw/external/submits.jsonl",
+        "perDay": 2
+      },
+      "why": "A4 判死数据；退出码 0 只证明它跑起来了"
+    },
+    {
+      "id": "G6e",
+      "group": "干活侧",
+      "weight": 6,
+      "claim": "有一批活是靠『换路数』而不是靠人催完成的",
+      "check": {
+        "kind": "grep-dir",
+        "dir": ".atw/fanout",
+        "pattern": "按账本减少",
+        "min": 1
+      },
+      "why": "G3 削路至今没真削减过一路 —— 这条会是 0"
+    },
+    {
+      "id": "O1",
+      "group": "组织侧",
+      "weight": 5,
+      "claim": "没有人卡着的待拍板",
+      "check": {
+        "kind": "cmd",
+        "cmd": "node atwo.mjs inbox",
+        "expectExit": 0
+      },
+      "why": "决策堆着不做，体系精密也空转"
+    },
+    {
+      "id": "O2",
+      "group": "组织侧",
+      "weight": 4,
+      "claim": "红队账本有结论",
+      "check": {
+        "kind": "ledger",
+        "path": "rebellion/.rebel/attacks.jsonl",
+        "min": 10
+      },
+      "why": "唯一能证明保证不是自我安慰的东西"
+    },
+    {
+      "id": "O2e",
+      "group": "组织侧",
+      "weight": 5,
+      "claim": "打穿过的洞有『后来守住了』的记录",
+      "check": {
+        "kind": "grep",
+        "file": "rebellion/.rebel/attacks.jsonl",
+        "pattern": "\"held\""
+      },
+      "why": "只报洞不报修复，红队会变成表演队"
+    },
+    {
+      "id": "O3",
+      "group": "组织侧",
+      "weight": 4,
+      "claim": "未提交不超过 40 项",
+      "check": {
+        "kind": "git-dirty-max",
+        "max": 40
+      },
+      "why": "未提交 = 只在这台机器上成立"
+    },
+    {
+      "id": "J10e",
+      "group": "判卷侧",
+      "weight": 8,
+      "claim": "判定结论有过人工复核（谁判的、判了什么，人能查）",
+      "check": {
+        "kind": "ledger",
+        "path": "memory/review-human.jsonl",
+        "min": 1
+      },
+      "why": "这是整套体系最硬的一处空白：证词链 byWho 是 external 2 / ai 27 / human 0 —— 所有「过了」都是 AI 说过的，没有任何一次由人复核。这条本该判 0，判 0 才是诚实的。"
+    }
+  ],
+  "manual": [
+    {
+      "id": "M1",
+      "claim": "设计与取舍是否合理",
+      "why": "需要人判断，字段里没有可核对的东西 → 不进总分"
+    },
+    {
+      "id": "M2",
+      "claim": "输出的可读性/体验",
+      "why": "同上"
+    },
+    {
+      "id": "M3",
+      "claim": "与同类产品的相对强弱",
+      "why": "没有同题跑分，任何比较都是自己出题自己判卷"
+    },
+    {
+      "id": "M4",
+      "claim": "这套判据本身够不够严",
+      "why": "判据也是我们自己写的。只有红队（rebellion）能部分回答，其余仍是自证 —— 所以总分永远不等于「真的强」"
+    }
+  ]
+}
