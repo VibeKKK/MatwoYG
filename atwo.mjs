@@ -1990,6 +1990,14 @@ async function cmdGate(args) {
   const files = (fi >= 0 ? String(args[fi + 1] || '') : '').split(/[,\s]+/).filter(Boolean);
   const r = await runGate({ files, skipTests: args.includes('--no-tests'), quick: args.includes('--quick') });
   RESULT.data = r;
+  // 闸门自己记账：原来 .atw/gate.log 只有计划任务 AtwoGate 在写，人手跑完什么都不落，
+  // 于是「闸门最近一次是绿的」这条判据读到的永远是定时任务那次的旧结果（2026-12-01 踩到）。
+  if (!args.includes('--no-log') && !JSON_MODE) {
+    try {
+      fs.mkdirSync(path.join(HERE, '.atw'), { recursive: true });
+      fs.appendFileSync(path.join(HERE, '.atw', 'gate.log'), formatGate(r) + String.fromCharCode(10, 10), 'utf8');
+    } catch { /* 写不进日志不影响结论 */ }
+  }
   if (JSON_MODE) return r.ok ? EXIT.ok : EXIT.accept;
   console.log(formatGate(r));
   return r.ok ? EXIT.ok : EXIT.accept;
