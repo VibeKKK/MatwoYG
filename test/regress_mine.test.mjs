@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const { symbolsFromDiff, draftFor, fillPrompt, extractCode, judgeDraft, DRAFT_GUARD } = await import('../lib/sensor-draft.mjs');
+const { symbolsFromDiff, draftFor, fillPrompt, extractCode, judgeDraft, textOnlySensor, DRAFT_GUARD } = await import('../lib/sensor-draft.mjs');
 const { mineCandidates, writeBoard, formatBoard, pickSensors } = await import('../lib/regress-mine.mjs');
 
 let pass = 0;
@@ -89,6 +89,18 @@ const c2 = String(g(['rev-parse', 'HEAD']).stdout).trim();
 }
 
 {
+  // 只靠 import 认亲（文件名不撞）：git grep 带版本号会输出 `sha:path`，
+  // 不剥掉前缀就永远对不上测试路径，会假装「没人碰过这个模块」。
+  fs.writeFileSync(path.join(repo, 'lib', 'util-x.mjs'), 'export function deepFreeze(o) { return o; }\n', 'utf8');
+  fs.writeFileSync(path.join(repo, 'test', 'uses_util.test.mjs'), "import { deepFreeze } from '../lib/util-x.mjs';\nconsole.log(typeof deepFreeze);\n", 'utf8');
+  g(['add', '-A']);
+  g(['commit', '-qm', 'c3: 加一个名字撞不上、只靠 import 认亲的模块']);
+  const c3 = String(g(['rev-parse', 'HEAD']).stdout).trim();
+  const sensors = pickSensors(repo, c3, ['lib/util-x.mjs'], { max: 2 });
+  ok(sensors.includes('test/uses_util.test.mjs'), '只靠 import 也要认得出传感器（git grep 的 sha: 前缀必须剥掉），实得 ' + JSON.stringify(sensors));
+}
+
+{
   const board = mineCandidates(repo, [{ sha: c2, date: '2026-01-01', subject: 'c2', files: ['lib/calc.mjs'] }], { timeoutMs: 60000, maxSensors: 2 });
   ok(board.summary.candidates === 1, '应该判一条');
   ok(board.summary.verified === 1, '这条必须立起来，实得 ' + JSON.stringify(board.summary));
@@ -123,10 +135,41 @@ const c2 = String(g(['rev-parse', 'HEAD']).stdout).trim();
   ok(r.verdict === 'no-gradient' || r.verdict === 'good-also-red', '空壳草稿的结论要落在「太钝」或「也说不过」，实得 ' + r.verdict);
 }
 
+{
+  // 弱信号：只经 CLI 动词碰过、没人 import 的命令层模块，也要能被选中（否则 patch-cli 这类永远 no-sensor）
+  fs.writeFileSync(path.join(repo, 'lib', 'calc-cli.mjs'), 'export function run() { return 1; }\n', 'utf8');
+  fs.writeFileSync(path.join(repo, 'test', 'calc_cli.test.mjs'), 'import assert from "node:assert";\n// 这条测试只 spawn 命令行，不 import 模块\nassert.ok("atwo calc-stem".includes("atwo"));\nconsole.log("ok");\n', 'utf8');
+  g(['add', '-A']);
+  g(['commit', '-qm', 'c3: 加一个命令层文件 + 只经 CLI 碰它的测试']);
+  const sensors = pickSensors(repo, 'HEAD', ['lib/calc-cli.mjs'], { max: 3 });
+  ok(sensors.includes('test/calc_cli.test.mjs'), '命令层文件要能靠动词名被找到，实得 ' + JSON.stringify(sensors));
+}
+
+{
+  // 假梯度防线：如果传感器文件在坏树里根本不存在（这次 commit 才加的测试），
+  // 坏树上跑出来的是 ENOENT —— 那不是「抓到 bug」，绝不能算 verified。
+  const c3 = String(g(['rev-parse', 'HEAD']).stdout).trim();
+  const board = mineCandidates(repo, [{ sha: c3, date: '2026-01-01', subject: 'c3', files: ['lib/calc-cli.mjs'] }], { timeoutMs: 60000, maxSensors: 3 });
+  ok(board.summary.verified === 0, '新加的测试在坏树里不存在，不许判 verified，实得 ' + board.rows[0].verdict);
+  const tried = board.rows[0].tried || [];
+  ok(tried.every((t) => t.verdict !== 'verified'), 'tried 里不许出现 verified');
+}
 // 收工：把临时仓库和它挂的 worktree 记录都清掉
 try { spawnSync('git', ['-C', repo, 'worktree', 'prune'], { encoding: 'utf8' }); } catch {}
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
 ok(!fs.existsSync(tmp), '临时仓库要删干净');
+
+{
+  // 读源码文本再匹配字符串的断言：机器三判据看不出来（坏树上字符串消失也红），
+  // 必须在进树之前静态拦下。实测来源 8f9afc49。
+  const textOnly = "import assert from 'node:assert';\nimport { readFileSync } from 'node:fs';\nimport { join } from 'node:path';\nconst src = readFileSync(join('.', 'lib', 'x.mjs'), 'utf8');\nassert.match(src, /gate/);\n";
+  ok(textOnlySensor(textOnly) === true, '读源码文本 + assert.match 必须被认成 text-only');
+  const behavioural = "import assert from 'node:assert';\nimport { add } from './lib/calc.mjs';\nassert.equal(add(1, 2), 3);\nassert.match(String(add(2, 2)), /4/);\n";
+  ok(textOnlySensor(behavioural) === false, 'import 了模块跑行为的不许误判');
+  const guarded = judgeDraft(repo, c2, textOnly, { timeoutMs: 60000 });
+  ok(guarded.verdict === 'text-only-sensor', 'judgeDraft 必须在建树之前就拒掉，实得 ' + guarded.verdict);
+  ok(/换注释也红/.test(guarded.why), '理由要说清为什么机器看不出来');
+}
 
 console.log('regress_mine: ' + pass + ' 通过 / ' + fail + ' 失败');
 if (fail) process.exit(1);

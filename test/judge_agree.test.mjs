@@ -74,5 +74,14 @@ const ok = (c, m) => { if (c) pass += 1; else { fail += 1; console.log('  ✗ ' 
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
 }
 
+{
+  // 判官必须拿到「那个 commit 的树」：没有这段，它会拿 HEAD 的实现去否认当时正确的断言（实测踩过）
+  const p = judgePrompt('diff 行', 'assert 1', 'abcdef123456', { files: [{ path: 'lib/x.mjs', text: 'export function f() { return 2; }' }] });
+  ok(p.includes('lib/x.mjs'), '要给判官看改到的文件');
+  ok(p.includes('return 2'), '要带文件正文，不能只给路径');
+  ok(p.includes('真相来源'), '要明说这是判据的真相来源，不许用别处代码推断');
+  const p2 = judgePrompt('diff 行', 'assert 1', 'abcdef123456');
+  ok(p2.includes('这次没给'), '没给文件时要明说，不能让判官以为没改文件');
+}
 console.log('judge_agree: ' + pass + ' 通过 / ' + fail + ' 失败');
 if (fail) process.exit(1);
