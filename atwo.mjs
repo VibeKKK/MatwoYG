@@ -2094,6 +2094,7 @@ async function cmdJobs(args = [], R = RESULT) {
 }
 
 /** 查一个后台任务：状态 / 退出码 / 用时 / 日志尾。 */
+// 后台任务的结果查询：读完会标记已收，避免「跑完了没人看」。
 async function cmdJob(args = [], R = RESULT) {
   const { val: tailRaw, rest } = takeOpt(args, '--tail');
   const id = String(rest.find((a) => !String(a).startsWith('-')) || '').trim();
