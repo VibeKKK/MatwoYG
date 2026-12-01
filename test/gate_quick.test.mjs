@@ -44,14 +44,21 @@ await ta('干净的仓库：三步全绿、ok 为真、带 quick 标记', async 
   assert.ok(r.elapsedMs >= 0);
 });
 
-await ta('新源码没进 git 会被点名，但不判死（它不是错，是「别人看不见」）', async () => {
+await ta('新源码没进 git → 点名且判红，但快档照跑完（不是语法错，也不是能忽略的事）', async () => {
   const dir = tmpRepo();
   fs.writeFileSync(path.join(dir, 'fresh.mjs'), 'export const b = 2;' + NL);
   const r = await runQuick(dir);
   const u = r.steps.find((s) => s.name === 'untracked-src');
   assert.ok(/fresh\.mjs/.test(u.detail), '要点名 fresh.mjs，实际：' + u.detail);
-  assert.equal(u.ok, true, '未进 git 不算语法错，不该判红');
-  assert.equal(r.ok, true);
+  // 2026-11-30 改：原来这里断言 u.ok === true，理由是「未进 git 不算语法错」。
+  // 但 ok 的语义是「这一步有没有发现问题」，不是「这是不是语法错」——
+  // 屏幕上 ✓ 着报「2 个新源码还没进 git」，新人看见勾就以为没事
+  // （ONBOARDING 实测：一个从没听过 MG 的 agent 五分钟就撞上了）。
+  // 真正该保住的是「快档不因它停下」：下面两条断言守这一点。
+  assert.equal(u.ok, false, '点名了就必须判红，不能绿着报问题');
+  assert.equal(r.ok, false, '有红步时整体就不是 ok');
+  assert.equal(r.steps.length, 3, '三步都要跑完，不许半路停');
+  assert.ok(r.steps.find((s) => s.name === 'syntax-touched').ok, 'syntax-touched 照跑且通过');
 });
 
 await ta('动过的文件语法错 → 红在 syntax-touched，并且报出文件名', async () => {
