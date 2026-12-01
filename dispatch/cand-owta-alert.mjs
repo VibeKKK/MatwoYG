@@ -1,127 +1,79 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
 
 const DEDUP_WINDOW_MS = 10 * 60 * 1000;
 const DEDUP_MS = DEDUP_WINDOW_MS / 1000;
 
-const dedupMap = new Map();
+const lastSent = new Map();
 
-function formatTime(now) {
+function keyOf(title, body) {
+  return String(title) + '\u0000' + String(body);
+}
+
+function ensureDir(dir) {
   try {
-    return new Date(now).toISOString();
+    fs.mkdirSync(dir, { recursive: true });
   } catch {
-    return new Date().toISOString();
+    /* 目录建不出来也不许抛 */
   }
 }
 
-function buildEntry(level, title, message, now) {
-  const ts = formatTime(now);
-  const lines = [];
-  lines.push('[' + ts + '] [' + level + '] ' + String(title));
-  if (message !== undefined && message !== null && String(message).length > 0) {
-    const msg = String(message);
-    for (const line of msg.split(/\r?\n/)) {
-      lines.push('  ' + line);
-    }
-  }
-  return lines.join('\n') + '\n';
-}
-
-function appendLog(cwd, entry) {
+function appendLog(cwd, level, title, body) {
   const dir = path.join(cwd, 'memory');
-  fs.mkdirSync(dir, { recursive: true });
+  ensureDir(dir);
   const file = path.join(dir, 'alerts.log');
-  fs.appendFileSync(file, entry, 'utf8');
-}
-
-function dedupKey(level, title, message) {
-  return level + '\u0000' + String(title) + '\u0000' + String(message === undefined || message === null ? '' : message);
-}
-
-function shouldDedup(key, now) {
-  const last = dedupMap.get(key);
-  if (last === undefined) return false;
-  const delta = now - last;
-  if (delta < 0) return false;
-  return delta < DEDUP_WINDOW_MS;
-}
-
-function recordDedup(key, now) {
-  dedupMap.set(key, now);
-}
-
-function resolveNow(opts) {
-  if (opts && typeof opts.now === 'number' && Number.isFinite(opts.now)) return opts.now;
-  return Date.now();
-}
-
-function resolveCwd(opts) {
-  if (opts && typeof opts.cwd === 'string' && opts.cwd.length > 0) return opts.cwd;
-  return process.cwd();
-}
-
-function resolveQuiet(opts) {
-  return !!(opts && opts.quiet);
-}
-
-function tryNotify(title, message) {
+  const line = '[' + level + '] ' + new Date().toISOString() + ' ' + String(title) + ' :: ' + String(body) + '\n';
   try {
-    if (typeof process !== 'undefined' && typeof process.emit === 'function') {
-      // 桌面通知走不通是本机常态，这里只是尽力而为
+    fs.appendFileSync(file, line, 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function tryNotify(title, body) {
+  return new Promise((resolve) => {
+    try {
+      const script = 'display notification ' + JSON.stringify(String(body)) + ' with title ' + JSON.stringify(String(title));
+      execFile('osascript', ['-e', script], { timeout: 3000 }, () => resolve());
+    } catch {
+      resolve();
     }
-    return false;
-  } catch {
-    return false;
-  }
+  });
 }
 
-function sendAlertInternal(level, title, message, opts) {
-  const now = resolveNow(opts);
-  const cwd = resolveCwd(opts);
-  const quiet = resolveQuiet(opts);
+export function sendAlert(title, body, opts) {
+  const options = opts || {};
+  const cwd = options.cwd || process.cwd();
+  const quiet = options.quiet === true;
+  const now = typeof options.now === 'number' ? options.now : Date.now();
+  const level = options.level || 'info';
 
-  const key = dedupKey(level, title, message);
-  if (shouldDedup(key, now)) {
-    return { logged: false, sent: false, deduped: true, level };
+  const key = keyOf(title, body);
+  const prev = lastSent.get(key);
+  if (typeof prev === 'number' && now - prev < DEDUP_WINDOW_MS) {
+    return { logged: false, sent: false, deduped: true };
   }
+  lastSent.set(key, now);
 
-  let logged = false;
-  try {
-    const entry = buildEntry(level, title, message, now);
-    appendLog(cwd, entry);
-    logged = true;
-  } catch {
-    logged = false;
-  }
+  const logged = appendLog(cwd, level, title, body);
 
   let sent = false;
   if (!quiet) {
-    sent = tryNotify(title, message);
+    try {
+      tryNotify(title, body);
+      sent = true;
+    } catch {
+      sent = false;
+    }
   }
 
-  if (logged) {
-    recordDedup(key, now);
-  }
-
-  return { logged, sent, deduped: false, level };
-}
-
-export function sendAlert(title, message, opts) {
-  try {
-    return sendAlertInternal('info', title, message, opts);
-  } catch {
-    return { logged: false, sent: false, deduped: false, level: 'info' };
-  }
+  return { logged, sent, deduped: false };
 }
 
 export function alertStop(reason, detail, opts) {
-  try {
-    const title = '无人值守已停止';
-    const message = detail !== undefined && detail !== null && String(detail).length > 0
-      ? String(detail)
-      : String(reason === undefined || reason === null ? '' : reason);
-    return sendAlertInternal('warn', title, message, opts);
-  } catch {
-    return { logged: false, sent: false, deduped: false, level: 'warn' };
-  }
+  const options = opts || {};
+  const body = String(reason) + '：' + String(detail);
+  return sendAlert('无人值守已停止', body, Object.assign({}, options, { level: 'warn' }));
 }

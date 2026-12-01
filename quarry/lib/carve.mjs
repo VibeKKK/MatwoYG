@@ -76,6 +76,18 @@ function runOne(file) {
   const m = /(\\d+)\\s*通过\\s*\\/\\s*(\\d+)\\s*失败/.exec(text)            // "28 通过 / 0 失败"
     || /(\\d+) passed\\s*\\/\\s*(\\d+) failed/.exec(text)                 // "15 passed / 0 failed"
     || /通过\\s*(\\d+)\\s*\\/\\s*失败\\s*(\\d+)/.exec(text);              // "全部通过：通过 12 / 失败 0"
+  // node:test 的 CJS 测试输出是 TAP 汇总行
+  // 上面三个正则一个都匹配不到 → 只数到 1 例或 0 例，好题被门误杀（2026-11-30 实测：
+  // undici memory-cache-store 独立跑 20/20，判官却报 1 例、impl 0/1）。
+  {
+    const tp = /(?:^|[\s\u2139#])pass\s+(\d+)/.exec(text);
+    const tf = /(?:^|[\s\u2139#])fail\s+(\d+)/.exec(text);
+    if (tp) {
+      const p2 = Number(tp[1]);
+      const f2 = tf ? Number(tf[1]) : 0;
+      return { passed: p2, total: p2 + f2, fails: fails.length ? fails : (f2 ? ['失败 ' + f2 + ' 例（TAP 汇总行）'] : []), logged: true };
+    }
+  }
   if (!m) {
     const tail = text.trim().split(/\\r?\\n/).slice(-4).join(' | ');
     return { passed: 0, total: 0, fails, logged: false, why: '用例没跑出分数：' + tail.slice(0, 200) };
@@ -170,6 +182,14 @@ export function rewriteTest(testSource, unitRel, artifactRel) {
 export function stubOf(seam) {
   const names = (seam.exports || []).filter(Boolean);
   if (!names.length) throw new Error('这个单元没有导出，切不出题');
+  // CJS 单元要造 CJS 桩：undici 的 memory-cache-store 是 module.exports = class，
+  // 给 ESM 桩它 import 进来是 {} —— 测试立刻 TypeError，梯度成绩全是假的（2026-11-30）。
+  if (seam.cjs === true) {
+    const head = '// 种子（CJS）：只有名字，没有行为。\n';
+    const body = names.map((n) => 'class ' + n + ' { }').join('\n');
+    const main = names[0];
+    return head + body + '\nmodule.exports = ' + main + ';\n';
+  }
   const head = '// 种子：只有名字，没有行为。让测试全绿就是这一题的全部要求。\n';
   return head + names.map((n) => 'export function ' + n + '() { return undefined; }').join('\n') + '\n';
 }

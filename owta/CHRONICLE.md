@@ -285,3 +285,35 @@ _两份分数不必相同 —— 历史不会重演，但每一步的存稿（`.
 | 2026-11-28T04-32-36 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-28T04-32-36-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
 | 2026-11-28T04-52-12 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-28T04-52-12-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
 | 2026-11-28T04-53-47 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-28T04-53-47-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-29T16-57-51 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-29T16-57-51-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-29T17-03-06 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-29T17-03-06-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-29T17-06-36 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-29T17-06-36-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-29T17-09-40 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-29T17-09-40-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-29T17-12-20 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-29T17-12-20-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-29T17-15-14 | 实现 lib/alert.mjs 里的 send… | 0.0% → 0.0% | 否 | 1/1 | `.arena/history/runs/run-2026-11-29T17-15-14-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-29T17-17-41 | 实现 lib/alert.mjs 里的 send… | 0.0% → 0.0% | 否 | 1/1 | `.arena/history/runs/run-2026-11-29T17-17-41-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-29T17-20-24 | 实现 lib/alert.mjs 里的 send… | 0.0% → 0.0% | 否 | 1/1 | `.arena/history/runs/run-2026-11-29T17-20-24-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-29T17-20-24 | 实现 lib/alert.mjs 里的 send… | 0.0% → 0.0% | 否 | 1/1 | `.arena/history/runs/run-2026-11-29T17-20-24-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-29T17-20-44 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-29T17-20-44-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-29T17-31-22 | 实现 lib/apispec.mjs 里的 pa… | 0.0% → 0.0% | 否 | 1/1 | `.arena/history/runs/run-2026-11-29T17-31-22-实现-lib-apispec-mjs-里的-parseExports-valid.md` |
+| 2026-11-29T17-34-33 | 实现 lib/apispec.mjs 里的 pa… | 0.0% → 0.0% | 否 | 1/1 | `.arena/history/runs/run-2026-11-29T17-34-33-实现-lib-apispec-mjs-里的-parseExports-valid.md` |
+| 2026-11-29T17-34-48 | 实现 lib/apispec.mjs 里的 pa… | 0.0% → 0.0% | 否 | 1/1 | `.arena/history/runs/run-2026-11-29T17-34-48-实现-lib-apispec-mjs-里的-parseExports-valid.md` |
+| 2026-11-29T17-58-45 | 写一个 ES module 文件，导出函数 f(… | 40.0% → 100.0% | 是 | 3/6 | `.arena/history/runs/run-2026-11-29T17-58-45-写一个-ES-module-文件-导出函数-f-n-返回-1-2-n-n-是非负.md` |
+| 2026-11-29T18-00-08 | 实现 lib/alert.mjs 里的 send… | 0.0% → 0.0% | 否 | 1/1 | `.arena/history/runs/run-2026-11-29T18-00-08-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-29T18-01-24 | 写一个 ES module 文件，导出函数 f(… | 100.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-29T18-01-24-写一个-ES-module-文件-导出函数-f-n-返回-1-2-n-n-是非负.md` |
+| 2026-11-29T18-02-42 | 写一个 ES module，导出函数 f(s)：… | 10.0% → 100.0% | 是 | 3/6 | `.arena/history/runs/run-2026-11-29T18-02-42-写一个-ES-module-导出函数-f-s-s-是一个只含数字-小数点-括号和.md` |
+| 2026-11-29T18-03-04 | 实现 lib/blindspots.mjs 里的… | 0.0% → 0.0% | 否 | 1/1 | `.arena/history/runs/run-2026-11-29T18-03-04-实现-lib-blindspots-mjs-里的-CATEGORIES-clas.md` |
+| 2026-11-29T18-04-19 | 写一个 ES module，导出函数 f(s)：… | 10.0% → 100.0% | 是 | 3/6 | `.arena/history/runs/run-2026-11-29T18-04-19-写一个-ES-module-导出函数-f-s-s-是一个只含数字-小数点-括号和.md` |
+| 2026-11-29T18-04-48 | 写一个 ES module 文件 lib/lan… | 0.0% → 100.0% | 是 | 3/6 | `.arena/history/runs/run-2026-11-29T18-04-48-写一个-ES-module-文件-lib-lane-guard-mjs-只做判断.md` |
+| 2026-11-29T18-07-17 | 写一个 ES module 文件 lib/lan… | 0.0% → 100.0% | 是 | 3/12 | `.arena/history/runs/run-2026-11-29T18-07-17-写一个-ES-module-文件-lib-lane-guard-mjs-只做判断.md` |
+| 2026-11-29T18-08-05 | 写一个 ES module 文件 lib/lan… | 0.0% → 100.0% | 是 | 3/12 | `.arena/history/runs/run-2026-11-29T18-08-05-写一个-ES-module-文件-lib-lane-guard-mjs-只做判断.md` |
+| 2026-11-29T18-11-12 | 写一个 ES module，导出函数 f(s)：… | 10.0% → 10.0% | 否 | 1/2 | `.arena/history/runs/run-2026-11-29T18-11-12-写一个-ES-module-导出函数-f-s-s-是一个只含数字-小数点-括号和.md` |
+| 2026-11-29T18-11-27 | 写一个 ES module，导出函数 f(s)：… | 10.0% → 10.0% | 否 | 1/2 | `.arena/history/runs/run-2026-11-29T18-11-27-写一个-ES-module-导出函数-f-s-s-是一个只含数字-小数点-括号和.md` |
+| 2026-11-29T18-11-37 | 写一个 ES module，导出函数 f(s)：… | 10.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-29T18-11-37-写一个-ES-module-导出函数-f-s-s-是一个只含数字-小数点-括号和.md` |
+| 2026-11-29T18-12-48 | 写一个 ES module 文件 lib/lan… | 0.0% → 100.0% | 是 | 3/12 | `.arena/history/runs/run-2026-11-29T18-12-48-写一个-ES-module-文件-lib-lane-guard-mjs-只做判断.md` |
+| 2026-11-29T18-13-31 | 写一个 ES module 文件 lib/lan… | 0.0% → 100.0% | 是 | 3/12 | `.arena/history/runs/run-2026-11-29T18-13-31-写一个-ES-module-文件-lib-lane-guard-mjs-只做判断.md` |
+| 2026-11-29T18-13-36 | 写一个 ES module，导出函数 f(s)：… | 10.0% → 10.0% | 否 | 1/2 | `.arena/history/runs/run-2026-11-29T18-13-36-写一个-ES-module-导出函数-f-s-s-是一个只含数字-小数点-括号和.md` |
+| 2026-11-29T18-36-03 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-29T18-36-03-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-29T18-39-32 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-29T18-39-32-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-29T18-39-40 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-29T18-39-40-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |
+| 2026-11-29T18-52-20 | 实现 lib/alert.mjs 里的 send… | 0.0% → 100.0% | 是 | 2/4 | `.arena/history/runs/run-2026-11-29T18-52-20-实现-lib-alert-mjs-里的-sendAlert-alertStop-.md` |

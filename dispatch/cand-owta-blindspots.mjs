@@ -6,16 +6,16 @@ const DEFAULT_HINT = '无固定模式，按提示逐条自查';
 const CATS = [
   { id: 'boundary', name: '边界与越界', hint: '检查循环上下界、数组下标、切片范围是否越界' },
   { id: 'null', name: '空值与缺省', hint: '检查 null/undefined/缺考/空集合是否被当作正常值参与运算' },
-  { id: 'type', name: '类型与污染', hint: '检查隐式类型转换、字符串与数字混算、外部输入污染' },
+  { id: 'type', name: '类型与污染', hint: '检查隐式类型转换、字符串与数字混算、累加器被污染' },
   { id: 'other', name: '其他', hint: DEFAULT_HINT },
 ];
 
 const CAT_IDS = CATS.map((c) => c.id);
 
 const PATTERNS = {
-  boundary: /越界|上界|下界|边界|下标|索引|循环|range|off.?by|out.?of.?bound|<=|<|长度|len/i,
-  null: /null|undefined|空值|缺考|缺省|空集合|空数组|空对象|NaN|恒为真|恒为假|未定义/i,
-  type: /类型|字符串|数字|隐式|转换|污染|混算|parseInt|Number|toString|typeof/i,
+  boundary: /越界|上界|下界|边界|下标|索引|off.?by|<=|<|循环|range|slice|数组长度|len/i,
+  null: /null|undefined|空值|缺考|缺省|为空|NaN|恒为真|恒为假|未定义/i,
+  type: /类型|字符串|污染|隐式|转换|混算|累加|sum|parse|number|string/i,
 };
 
 export function CATEGORIES() {
@@ -24,12 +24,16 @@ export function CATEGORIES() {
 
 export function classify(text) {
   const s = String(text == null ? '' : text);
-  for (const cat of CATS) {
-    if (cat.id === 'other') continue;
-    const re = PATTERNS[cat.id];
-    if (re && re.test(s)) return { ...cat };
+  for (const id of CAT_IDS) {
+    if (id === 'other') continue;
+    const re = PATTERNS[id];
+    if (re && re.test(s)) {
+      const cat = CATS.find((c) => c.id === id);
+      return { ...cat };
+    }
   }
-  return { ...CATS[CATS.length - 1] };
+  const other = CATS.find((c) => c.id === 'other');
+  return { ...other };
 }
 
 function isSubItem(line) {
@@ -59,11 +63,13 @@ export function extractIssues(reviewText) {
     const m = trimmed.match(/^\*{0,2}\s*(\d+)[.、)]\s*(.*)$/);
     if (m) {
       flush();
-      current = { text: m[2] || '' };
+      let body = m[2] || '';
+      body = body.replace(/\*+/g, '').trim();
+      current = { text: body };
       continue;
     }
     if (current) {
-      current.text += ' ' + trimmed;
+      current.text += ' ' + trimmed.replace(/\*+/g, '').trim();
     }
   }
   flush();
@@ -100,26 +106,27 @@ export function save(store, opts = {}) {
 }
 
 function ensureAgent(store, agent) {
-  if (!store.agents[agent]) store.agents[agent] = { counts: {}, examples: {} };
+  if (!store.agents[agent]) {
+    store.agents[agent] = { counts: {}, examples: {} };
+  }
   const a = store.agents[agent];
   if (!a.counts || typeof a.counts !== 'object') a.counts = {};
   if (!a.examples || typeof a.examples !== 'object') a.examples = {};
   return a;
 }
 
-export function record(input = {}, opts = {}) {
-  const agent = input.agent;
+export function record(entry = {}, opts = {}) {
+  const agent = entry.agent;
   if (!agent) return load(opts);
   const store = load(opts);
   const a = ensureAgent(store, agent);
-  const issues = extractIssues(input.reviewText);
+  const issues = extractIssues(entry.reviewText);
   for (const issue of issues) {
-    if (!CAT_IDS.includes(issue.category)) continue;
     if (issue.category === 'other') continue;
     a.counts[issue.category] = (a.counts[issue.category] || 0) + 1;
-    const ex = a.examples[issue.category] || (a.examples[issue.category] = []);
-    ex.push(issue.text);
-    if (ex.length > 3) ex.splice(0, ex.length - 3);
+    const list = a.examples[issue.category] || (a.examples[issue.category] = []);
+    list.push(issue.text);
+    if (list.length > 3) list.splice(0, list.length - 3);
   }
   save(store, opts);
   return store;
@@ -131,11 +138,12 @@ export function recall(agent, opts = {}) {
   if (!a || !a.counts) return [];
   const out = [];
   for (const id of CAT_IDS) {
+    if (id === 'other') continue;
     const count = a.counts[id] || 0;
     if (!count) continue;
-    const cat = CATS.find((c) => c.id === id) || CATS[CATS.length - 1];
-    const examples = (a.examples && a.examples[id]) ? a.examples[id].slice(-3) : [];
-    out.push({ id, name: cat.name, hint: cat.hint, count, examples });
+    const cat = CATS.find((c) => c.id === id);
+    const examples = (a.examples && a.examples[id]) || [];
+    out.push({ id, name: cat.name, hint: cat.hint, count, examples: examples.slice(-3) });
   }
   out.sort((x, y) => y.count - x.count);
   return out;
@@ -147,8 +155,10 @@ export function renderBlock(agent, opts = {}) {
   if (!items.length) return '';
   const lines = [];
   lines.push('## 历史盲区自查（仅供参考，不是任务要求）');
+  lines.push('');
   for (const it of items) {
-    lines.push('- ' + it.name + '：被挑出 ' + it.count + ' 次；自查提示：' + it.hint);
+    lines.push('- ' + it.name + '：被挑出 ' + it.count + ' 次。自查：' + it.hint);
   }
-  return lines.join('\n') + '\n';
+  lines.push('');
+  return lines.join('\n');
 }

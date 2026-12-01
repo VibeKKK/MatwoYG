@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import { rewriteTestImports } from './paths.mjs';
 
 /**
@@ -45,6 +46,26 @@ const SUMMARY_RE = /(\d+)\s*通过\s*\/\s*(\d+)\s*失败/;
 const RUN_TIMEOUT_MS = 60000;
 
 /** 一个单元文件里导出了什么（只认名字，不解析签名 —— 签名由 carve 去读注释）。 */
+// CJS 导出（2026-11-30）：undici 的缓存 store 都是 module.exports = class X，
+// 只认 ESM 的话这些单元会被判「没有导出，切不出题」—— 外部矿源因此全灭。
+export function cjsExportsOf(source) {
+  const src = String(source || "");
+  const names = [];
+  const push = (n) => { if (n && !names.includes(n)) names.push(n); };
+  // module.exports = { a, b: c, ... }
+  const obj = src.match(/module\.exports\s*=\s*\{([\s\S]{0,2000}?)\}/);
+  if (obj) for (const m of obj[1].matchAll(/([A-Za-z_$][\w$]*)\s*(?::|,|\})/g)) push(m[1]);
+  // module.exports = class X / function x / new X()
+  const one = src.match(/module\.exports\s*=\s*(?:class|function)\s+([A-Za-z_$][\w$]*)/);
+  if (one) push(one[1]);
+  // module.exports = <identifier>
+  const ident = src.match(/module\.exports\s*=\s*([A-Za-z_$][\w$]*)\s*;?\s*$/m);
+  if (ident && !["require","module","exports"].includes(ident[1])) push(ident[1]);
+  // exports.foo = / module.exports.foo = 
+  for (const m of src.matchAll(/(?:^|[^\w$])(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=/g)) push(m[1]);
+  return names;
+}
+
 export function exportsOf(source) {
   const out = [];
   const re = /^\s*export\s+(?:async\s+)?(?:function|const|let|class)\s+([A-Za-z_$][\w$]*)/gm;
@@ -68,6 +89,21 @@ export function exportsOf(source) {
 }
 
 /** 跑一个测试文件，读出它自报的分数。跑不起来 = 不是候选，不是错误。 */
+// 扫描会把每个测试文件都跑一遍，243 个文件 ≈ 150s。测试内容没变就没必要重跑 ——
+// 用内容哈希做缓存（不是 mtime，避免 checkout 后全部失效）。
+const TEST_CACHE = '.seam-test-cache.json';
+function cachedRunTest(testAbs, cwd) {
+  const cpath = path.join(cwd, TEST_CACHE);
+  let store = {};
+  try { store = JSON.parse(fs.readFileSync(cpath, 'utf8')) || {}; } catch { store = {}; }
+  let key = '';
+  try { key = crypto.createHash('sha256').update(fs.readFileSync(testAbs)).digest('hex'); } catch { return runTest(testAbs, cwd); }
+  if (store[key]) return { ...store[key], cached: true };
+  const r = runTest(testAbs, cwd);
+  try { store[key] = r; fs.writeFileSync(cpath, JSON.stringify(store)); } catch { /* 缓存写不进去不影响结果 */ }
+  return r;
+}
+
 export function runTest(testAbs, cwd) {
   const r = spawnSync(process.execPath, [testAbs], {
     cwd,
@@ -222,8 +258,22 @@ export function findSeams(repo, { dirs = ['lib'], limit = 200 } = {}) {
         const candAbs = path.join(repo, cand);
         let src0;
         try { src0 = fs.readFileSync(candAbs, 'utf8'); } catch { continue; }
+        // 判官必须真的 import 这个单元 —— 否则「按 basename 反查」会把
+        // lib/web/fetch/index.js 配到 test/cache-interceptor/cache-tests-worker.mjs 这种无关文件上，
+        // 切出来的题看着能跑、其实是拿别人的测试题型，分数毫无意义（2026-11-30 实测）。
+        // 更硬的判据：测试源码里必须真的出现这个单元的相对路径。
+        // importOfTest 会按 basename 猜，undici 那种 test/cache-interceptor/cache-tests-worker.mjs
+        // 就被配到了 lib/web/fetch/index.js 上（测试里根本没有 fetch）—— 这种题切出来分数无意义。
+        if (!String(src0).replace(/\\/g, '/').includes(unitRel)) continue;
         if (!importOfTest(src0, unitRel)) continue;
-        const rr = runTest(candAbs, repo);
+        // 扫描阶段不跑测试：243 个测试文件各 spawn 一次 node ≈ 150s，这是 seam 慢的唯一原因。
+        // 绿不绿改成惰性判断（判官真被选上时才跑），扫描只做静态分析。
+        // 扫描阶段默认不实跑测试：243 个测试文件各 spawn 一次 node ≈ 129 s，而这件事
+        // assay 在挖矿时本来就要做（而且做得更准：它跑实现与空壳两次）。扫描只做静态判断。
+        // 想恢复「扫描即验绿」，设 SEAM_VERIFY=1（缓存仍生效）。
+        const rr = process.env.SEAM_VERIFY === '1'
+          ? cachedRunTest(candAbs, repo)
+          : { ok: true, weak: false, unverified: true, reason: '未验（交给 assay 判）', pass: null, fail: null };
         if (rr.ok) { testRel = cand; r = rr; break; }
         // 原样跑不绿时，试「重写后的测试」（包根 require('.') 这类）
         const rr2 = verifyWithRewrite(repo, cand, unitRel);
@@ -304,13 +354,16 @@ export function findSeams(repo, { dirs = ['lib'], limit = 200 } = {}) {
           }
           return list;
         })(),
-        cases: r.pass + r.fail,
+        cases: Number.isFinite(r.pass) ? r.pass + r.fail : null,
         pass: r.pass,
         // weak=true：判官只能整包二分（纯 assert、不打印计数）。上层要不要用它否决，自己决定。
         weak: r.weak === true,
         selfContained,
         layout: item.rootLayout ? 'root' : 'lib',
-        exports: exportsOf(unitSrc),
+        exports: (() => { const e = exportsOf(unitSrc); return e.length ? e : cjsExportsOf(unitSrc); })(),
+        cjs: /module\.exports|(?:^|[^\w$])exports\./.test(unitSrc),
+        // CJS 支线未完成（用例文件/产物必须是 .cjs），先标出来，让上层别把它当可挖候选
+        unsupported_cjs: /module\.exports|(?:^|[^\w$])exports\./.test(unitSrc),
         importLine: imp,
         bytes: Buffer.byteLength(unitSrc, 'utf8'),
         deps: depsRel,

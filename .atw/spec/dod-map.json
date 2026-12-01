@@ -1,0 +1,89 @@
+{
+  "contract": "atwo-spec-map/1",
+  "source": ".atw/definition-of-done.md",
+  "note": "每条 checklist 条款要么归 cmd（真跑）、要么归 human（只能人判，机器不算它绿）、要么 na（不适用，必须给理由）。没认领的判红 —— 用来堵「我觉得我检查过了」这条路。",
+  "triagedBy": "ai",
+  "triagedAt": "2026-11-29T18:03:12.346Z",
+  "items": {
+    "311087e0": {
+      "by": "human",
+      "why": "每条任务自己的验收标准，闸门不知道这次的任务是什么"
+    },
+    "29384d08": {
+      "by": "human",
+      "why": "「真跑过」这一条现在是 atwo proof 账本 + delivery-proof 步在管，机器只能查「有没有一次成功真跑」，不能查「这次的行为对不对」"
+    },
+    "a15758b3": {
+      "by": "human",
+      "why": "要证明「不加这个改动测试就会红」，得做变异/回退实验，目前没人做过一次"
+    },
+    "9f255345": {
+      "by": "human",
+      "why": "全量 node test/all.mjs 跑不起来（串行 50+ 文件、ollama 不在时逐个撞超时被 kill），当前只能人挑有界文件跑"
+    },
+    "6ef9bf00": {
+      "by": "human",
+      "why": "错误路径要人想得出来才能测；机器不知道「还有哪些边界」"
+    },
+    "218ecbdc": {
+      "by": "human",
+      "why": "命名与结构是可读性判断"
+    },
+    "50246bc9": {
+      "by": "human",
+      "why": "重复业务逻辑要理解语义才判得出；文本相似度不等于重复逻辑"
+    },
+    "9bc66c90": {
+      "by": "human",
+      "why": "pollution 步只查「源文件里混进测试内容」，查不出死代码与调试输出"
+    },
+    "f4357fcb": {
+      "by": "human",
+      "why": "「有没有顺手重构」要对照这次任务的目标才判得出"
+    },
+    "6edc6750": {
+      "by": "na",
+      "why": "本仓库没有配 linter/formatter（无 eslint/prettier 配置），这条无法机械执行 —— 不适用是因为工具不存在，不是因为不需要"
+    },
+    "fcbe4414": {
+      "by": "cmd",
+      "cmd": "node atwo.mjs impact"
+    },
+    "b52787dc": {
+      "by": "human",
+      "why": "迁移/配置/开关的影响面要按领域知识判"
+    },
+    "6e217f5d": {
+      "by": "cmd",
+      "cmd": "node atwo.mjs gate --no-tests"
+    },
+    "bb95d41d": {
+      "by": "human",
+      "why": "「该有文档的地方有没有文档」需要判断公开面在哪里"
+    },
+    "eff54274": {
+      "by": "human",
+      "why": "docs/decisions/ 有文件不代表这次的决定在里面"
+    },
+    "04c57941": {
+      "by": "human",
+      "why": "「用永恒语气而不是变更史」是文体判断"
+    },
+    "dad1f12f": {
+      "by": "human",
+      "why": "安全评审要按威胁模型判；rea 工具能帮忙，但不能替人下结论"
+    },
+    "3b2e9eeb": {
+      "by": "human",
+      "why": "新增关键路径要不要埋点，属设计判断"
+    },
+    "7dd8b9f3": {
+      "by": "human",
+      "why": "回滚路径是否存在，要人真的写过一次"
+    },
+    "434c5627": {
+      "by": "human",
+      "why": "这就是 J10e 那条红的来源：memory/review-human.jsonl 到现在还是空的（truth 证词链 human 0 条）"
+    }
+  }
+}
