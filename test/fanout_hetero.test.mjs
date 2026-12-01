@@ -56,7 +56,7 @@ await ta('自动挑选的通道起不来 → 如实退回主力并留 reviewFall
   // 台账里混进一条「名字解析不了」的通道（历史遗留/拼错都会这样）：
   // 自动挑选会把它排在前面，但它根本起不来 —— 这时退回主力是对的，装异源是错的。
   const dir = tmpLedger([{ lane: 'ghost-lane', ms: 100 }, { lane: 'codebuddy', ms: 1000 }]);
-  const r = await runFanout({ cwd: dir, task: 't', parts: 2, lanes: ['codebuddy'], autoLanes: false, probes: PROBES, ask: childAsk, preGate: false, reviewChunk: 0 });
+  const r = await runFanout({ cwd: dir, task: 't', parts: 2, lanes: ['codebuddy'], autoLanes: false, probes: PROBES, ask: childAsk, reviewAsks: { codebuddy: reviewAsk }, preGate: false, reviewChunk: 0 });
   assert.strictEqual(r.reviewLane, 'codebuddy', '退回时 reviewLane 必须是真实在用的那条');
   assert.strictEqual(r.reviewWanted, 'ghost-lane', '原本想要的那条要留着，否则无从解释为什么同源');
   assert.ok(r.reviewFallback && String(r.reviewFallback).length > 0, '退回原因必须落成字段');

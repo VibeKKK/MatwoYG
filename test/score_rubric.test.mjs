@@ -13,7 +13,9 @@ const ok = (m) => { n++; console.log('  ok ' + n + ' · ' + m); };
 
 // 一、结构：每条判据都要有 id / weight / check.kind（白名单外的不认）
 {
-  const KINDS = new Set(['file', 'grep', 'ledger', 'cmd', 'grep-dir', 'tail-has', 'git-dirty-max', 'quota-full']);
+  // 白名单必须跟着 tools/score.mjs 的实现走：它认而这里不认 → 尺子写完就用不上。
+  // 2026-11-30 补 ledger-ok（读 JSONL，只数成功的记录 —— 光看「文件存在」会认假绿）。
+  const KINDS = new Set(['file', 'grep', 'ledger', 'ledger-ok', 'cmd', 'grep-dir', 'tail-has', 'git-dirty-max', 'quota-full']);
   const ids = new Set();
   for (const it of rub.items) {
     assert.ok(it.id && !ids.has(it.id), 'id 重复或缺失：' + it.id);
@@ -23,7 +25,7 @@ const ok = (m) => { n++; console.log('  ok ' + n + ' · ' + m); };
     assert.ok(it.check && KINDS.has(it.check.kind), it.id + ' 的 check.kind 不认识：' + (it.check && it.check.kind));
   }
   assert.ok(rub.items.length >= 15, '判据太少：' + rub.items.length);
-  ok('24 条判据结构合法，kind 全在白名单内');
+  ok(rub.items.length + ' 条判据结构合法，kind 全在白名单内');
 }
 
 // 二、计算：权重加权，不是简单计数

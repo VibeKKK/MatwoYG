@@ -58,12 +58,36 @@ const ok = (c, m) => { if (c) { pass += 1; } else { fail += 1; console.log('  �
     }
     return { ok: true, addedText: 'ANSWER: 切分按字节数做负载均衡，重排后每组体积接近\nEVIDENCE: lib/split.mjs:5', elapsedMs: 1 };
   };
-  const res = await runFanout({ task: '统计 lib/*.mjs', parts: 6, cwd: root, ask, timeoutMs: 5000, noPreGate: true });
+  // 本用例测的是「分片 + 空片理由」，所以关掉补票：补票会多问一次并把空片理由覆盖成结论，
+  // 那是另一条契约（见下面第 4 组）。混在一起测，两边都测不清。
+  const res = await runFanout({ task: '统计 lib/*.mjs', parts: 6, cwd: root, ask, timeoutMs: 5000, noPreGate: true, voteRetry: false });
   const byId = Object.fromEntries(res.reviews.map((r) => [r.id, r]));
   ok(reviewCalls === 2, '3 父审分了两片（实得 ' + reviewCalls + '）');
   ok(byId['child-1'].verdict === 'PASS', '3b 第一片拿到票');
   ok(/空内容/.test(byId['child-6'].reason || ''), '3c 空片理由写明「空内容」，实得：' + byId['child-6'].reason);
   ok(!/没有对这条给票/.test(byId['child-6'].reason || ''), '3d 不再误报成解析漏票');
+}
+
+// 4. 补票开启：空片漏掉的票会被再问一次补回来，且不许掩盖原来发生了什么
+{
+  let reviewCalls = 0;
+  const ask = async (prompt, opts = {}) => {
+    if (opts.tools === 'Read') {
+      reviewCalls += 1;
+      // 第 2 片故意回空（模拟通道抽风）；第 3 次是补票，把漏的三张票补上
+      if (reviewCalls === 2) return { ok: true, addedText: '', elapsedMs: 1 };
+      return { ok: true, addedText: '[{"id":"child-1","verdict":"PASS","reason":"ok"},{"id":"child-2","verdict":"PASS","reason":"ok"},{"id":"child-3","verdict":"PASS","reason":"ok"},{"id":"child-4","verdict":"PASS","reason":"ok"},{"id":"child-5","verdict":"PASS","reason":"ok"},{"id":"child-6","verdict":"PASS","reason":"ok"}]', elapsedMs: 1 };
+    }
+    return { ok: true, addedText: 'ANSWER: 切分按字节数做负载均衡，重排后每组体积接近\nEVIDENCE: lib/split.mjs:5', elapsedMs: 1 };
+  };
+  const res = await runFanout({ task: '统计 lib/*.mjs', parts: 6, cwd: root, ask, timeoutMs: 5000, noPreGate: true });
+  const byId = Object.fromEntries(res.reviews.map((r) => [r.id, r]));
+  ok(reviewCalls === 3, '4 空片之后补了一次票（实得 ask 次数 ' + reviewCalls + '）');
+  ok(byId['child-6'].verdict === 'PASS', '4b 补到的票真的记在产物上');
+  const vr = res.voteRetry || (res.summary && res.summary.voteRetry) || null;
+  ok(vr && Number(vr.asked) >= 1 && Number(vr.got) >= 1, '4c 补票过程要落成字段（问了几张、补到几张），实得：' + JSON.stringify(vr));
+  const md = writeFanout(fs.mkdtempSync(path.join(os.tmpdir(), 'fanout-obs4-')), { task: 't', children: res.children, reviews: res.reviews, summary: res.summary, meta: { voteRetry: vr }, reviewRaw: '' });
+  ok(fs.readFileSync(md, 'utf8').includes('"voteRetry"'), '4d 产物里带得上补票记录');
 }
 
 console.log((fail === 0 ? '✓ ' : '✗ ') + 'fanout_observability: ' + pass + ' passed, ' + fail + ' failed');

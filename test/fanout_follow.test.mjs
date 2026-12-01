@@ -65,7 +65,10 @@ it('逐路回调：每一路回来就报一次，而不是等最慢那路', asyn
     done += 1;
     return { ok: true, addedText: 'ANSWER: 这个函数把路径归一化后交给上游，失败时原样抛出\nEVIDENCE: atwo.mjs:190 const EXIT' };
   };
-  await runFanout({ task: 't', parts: 2, cwd: process.cwd(), ask: fakeAsk, onProgress: (e) => seen.push(e) });
+  // 本用例只测「逐路回调」这一个契约，所以关掉补票（voteRetry:false）：
+  // 2026-11-28 加的补票会在父审没给票时再问一次，把这里的调用计数从 3 变成 4，
+  // 那是另一条契约，由 test/fanout_vote_retry.test.mjs 单独钉死。
+  await runFanout({ task: 't', parts: 2, cwd: process.cwd(), ask: fakeAsk, voteRetry: false, onProgress: (e) => seen.push(e) });
   const dones = seen.filter((e) => e.phase === 'child-done');
   assert.equal(dones.length, 2, 'child-done 应每路一次');
   // fakeAsk 也被父审调用一次 → 共 3 次；子会话只该 2 次

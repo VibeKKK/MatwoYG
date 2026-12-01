@@ -158,20 +158,19 @@ let cursor = 0;
 const workers = Array.from({ length: Math.min(PARALLEL, pool.length) }, async () => {
   while (cursor < pool.length) {
     const f = pool[cursor++];
-    if (!quiet) process.stdout.write('  · ' + f + ' … ');
     const r = await runOnce(f);
     results.set(f, r);
-    if (!quiet) process.stdout.write(r.ok ? '✓ ' + t(r.ms) + '\n' : (r.kind === 'timeout' ? '⌛ ' : '✗ ') + t(r.ms) + '\n');
+    // 一行一条，带上文件名：并行时只打时间的话，读者根本不知道哪个测完了、哪个在拖。
+    if (!quiet) process.stdout.write((r.ok ? '✓ ' : (r.kind === 'timeout' ? '⌛ ' : '✗ ')) + f + '  ' + t(r.ms) + '\n');
   }
 });
 await Promise.all(workers);
 
 // 独占队列：串行，跑完一个再下一个
 for (const f of exclusive) {
-  if (!quiet) process.stdout.write('  · ' + f + ' （独占）… ');
   const r = await runOnce(f);
   results.set(f, r);
-  if (!quiet) process.stdout.write(r.ok ? '✓ ' + t(r.ms) + '\n' : '✗ ' + t(r.ms) + '\n');
+  if (!quiet) process.stdout.write((r.ok ? '✓ ' : '✗ ') + f + '  ' + t(r.ms) + '（独占）\n');
 }
 
 // 结算：按文件名顺序，保三态语义 + 红的串行复跑
