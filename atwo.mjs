@@ -94,7 +94,7 @@ import * as DECIDE from './lib/decision.mjs';
 import { makeSpotVerb } from './lib/spot-cli.mjs';
 import { shouldSpot, pickSpot, runSpot, recordSpot, checkRoute } from './lib/spotcheck.mjs';
 import { routeTask as routeTaskOf } from './lib/swarm.mjs';
-import { startBg, listJobs, readJob, jobsDir } from './lib/bg.mjs';
+import { startBg, listJobs, readJob, jobsDir, classifyFailure } from './lib/bg.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // 三个环境变量是测试缝（与 ATWO_TASKS_DIR 同一个理由）：测试要造「日志不可写」「假 orchestra」，
@@ -2123,6 +2123,14 @@ async function cmdJob(args = [], R = RESULT) {
   const fmtDur = (ms) => (ms == null ? '-' : ms < 1000 ? ms + 'ms' : ms < 60000 ? (ms / 1000).toFixed(1) + 's' : Math.floor(ms / 60000) + 'm' + Math.round((ms % 60000) / 1000) + 's');
   console.log('任务：' + r.jobId + '（' + (r.verb || '?') + '）');
   console.log('状态：' + (r.state === 'running' ? '还在跑（meta 还没写 endedAt）' : r.state === 'done' ? '跑完了，成功' : '跑完了，失败'));
+  let jobLogText = '';
+  try {
+    jobLogText = fs.readFileSync(r.logPath, 'utf8');
+  } catch {
+    // 日志读不到就当空的，定性按退出码走
+  }
+  const verdict = classifyFailure(r, jobLogText);
+  console.log('定性：' + verdict.label + ' · ' + verdict.advice);
   if (r.seenBefore === false && r.seen === true) console.log('（这次看过，已标记为已收）');
   console.log('退出码：' + (r.code == null ? '还没出来' : r.code) + ' · 用时：' + fmtDur(r.durationMs));
   console.log('开始：' + localStamp(r.startedAt) + ' · 结束：' + (r.endedAt ? localStamp(r.endedAt) : '没结束'));

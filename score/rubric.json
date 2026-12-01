@@ -1,8 +1,8 @@
 {
   "contract": "mg-rubric/1",
-  "version": 8,
+  "version": 9,
   "note": "v3（2026-11-29）：v2 跑到 89.1 分，其中判卷侧 100 —— 但 13 条判据里有 10 条只是 grep 源码里有没有这个字符串（写一行注释就能骗过）。v3 做三件事：① 修掉两条假绿（报警日志用 '.' 匹配任何内容；配额用退出码冒充『用满过』）② 加一条必然判 0 的判据：有没有人工复核记录（truth 证词链 byWho 是 external 2 / ai 27 / human 0 —— 我们的判定从来没人复核过，这是真的，就该扣分）③ 判卷侧存在类权重下调。 | v4（2026-11-30）：加 6 条测「六条杠杆是否真在工作」—— 交付真跑账本、delivery-proof 进闸门、测试并行、体量闸判红、按任务挑通道、重启合并。每条都尽量用真跑退出码，不只看文件在不在。 | v5（2026-11-30）：加 4 条测「吸收巨人」是否真落地 —— MCP 体积预算（超 6000 字节判红，防工具表慢慢长回去）、仓库地图真进过盲父审提示词（查 .atw/fanout 产物里的 \"repoMap\":{\"chars\"）、增量视野可跑、仓库地图可跑。这 4 条里前两条是会真变红的：MCP 一旦加工具就超线，repoMap 一旦不进提示词就没有痕迹。 | v6（2026-11-30）：加 2 条测「跨文件影响」是否是真判定而不是文档承诺 —— J15 跑 atwo impact 要 exit 0，J15e 查 .atw/proofs.jsonl 里有没有一条真抓到过 BREAKING 的证据（只写代码不验证红路径 = 这条一直红）。 | v7（2026-11-30）：加 1 条测「条款追溯」—— atwo dod 要求 DoD 每条都有人认领（cmd 真跑 / human / na 带理由）。它只在两种情况下会红：ATW 上游更新 DoD 出现新条款没人认领，或某条 cmd 条款真的跑不过。诚实说明：这是弱判据，绿只说明「没有条款被漏掉」，不说明条款本身合理。 | v8（2026-12-01）：加 3 条测「造判官」与「许愿机」是不是真能判 —— J17 跑 regress 的三态测试（坏红/好绿/反变异再红，作弊形状也必须判 cheat）；J17e 查 .atw/proofs.jsonl 有没有一条成功真跑的就是这条测试；J18 拿一句真实愿望喂 vow，要求它能认出「数值门槛 + 可数披露」两类（这条今天之前是红的：那句话被判「没有认出任何可数的约束」）。另：闸门现在自己写 .atw/gate.log（原来只有计划任务在写，人手跑完不落账，J9e 读到的是旧结果）。",
-  "updatedAt": "2026-11-29T18:06:34.168Z",
+  "updatedAt": "2026-12-01",
   "items": [
     {
       "id": "J1",
@@ -117,7 +117,12 @@
       "group": "判卷侧",
       "weight": 4,
       "claim": "从 git 历史造判官的三态能真判（坏红 / 好绿 / 反变异再红 / 作弊判红）",
-      "check": { "kind": "cmd", "cmd": "node test/regress_cli.test.mjs", "expectExit": 0, "timeoutMs": 420000 },
+      "check": {
+        "kind": "cmd",
+        "cmd": "node test/regress_cli.test.mjs",
+        "expectExit": 0,
+        "timeoutMs": 420000
+      },
       "why": "判官自己不会被判 —— 只有造它的三态测试能证明它咬得住"
     },
     {
@@ -125,7 +130,13 @@
       "group": "判卷侧",
       "weight": 3,
       "claim": "regress 的交付有真跑证据（不只是测试文件在）",
-      "check": { "kind": "ledger-ok", "path": ".atw/proofs.jsonl", "field": "code", "eq": 0, "min": 1 },
+      "check": {
+        "kind": "ledger-ok",
+        "path": ".atw/proofs.jsonl",
+        "field": "code",
+        "eq": 0,
+        "min": 1
+      },
       "why": "账本里连一条成功真跑都没有，等于没人跑过"
     },
     {
@@ -484,6 +495,61 @@
         "expectExit": 0
       },
       "why": "human 那 17 条不算绿、单列「待人」—— 这就是为什么它绿了也不等于活干完了"
+    },
+    {
+      "id": "J19",
+      "side": "judge",
+      "weight": 3,
+      "check": {
+        "kind": "file",
+        "path": ".atw/regress/board.json"
+      },
+      "note": "批量判的看板真的落过盘（不是只写在文档里）"
+    },
+    {
+      "id": "J19e",
+      "side": "judge",
+      "weight": 3,
+      "check": {
+        "kind": "grep",
+        "path": ".atw/regress/board.json",
+        "pattern": "\"verified\""
+      },
+      "note": "看板里出现 verified 字段 —— 说明至少真判过一轮"
+    },
+    {
+      "id": "J20",
+      "side": "judge",
+      "weight": 3,
+      "check": {
+        "kind": "file",
+        "path": ".atw/judge-agree.jsonl"
+      },
+      "note": "判官对照真跑过（一致/打架有账）"
+    },
+    {
+      "id": "J21",
+      "side": "work",
+      "weight": 3,
+      "check": {
+        "kind": "cmd",
+        "cmd": "node test/regress_mine.test.mjs",
+        "expectExit": 0,
+        "timeoutMs": 180000
+      },
+      "note": "mine + draft 的机械测试（合成仓库真起 git）"
+    },
+    {
+      "id": "J22",
+      "side": "work",
+      "weight": 2,
+      "check": {
+        "kind": "cmd",
+        "cmd": "node test/judge_agree.test.mjs",
+        "expectExit": 0,
+        "timeoutMs": 60000
+      },
+      "note": "判官对照的解析与账本合并测试"
     }
   ],
   "manual": [

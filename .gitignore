@@ -47,6 +47,7 @@ reviews/
 .atw/queue/
 .atw/army/
 .atw/workspace/
+.atw/regress/
 .atw/*.json
 .atw/*.jsonl
 .agents/
