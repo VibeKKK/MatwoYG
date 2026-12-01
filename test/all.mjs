@@ -2,15 +2,18 @@
 /**
  * 一条命令跑完 test/ 下所有测试。
  *
- * 为什么要有这个：`package.json` 的 test 脚本只列了 6 个老文件，
+ * 为什么要有这个：package.json 的 test 脚本只列了 6 个老文件，
  * 而 test/ 现在有 50+ 个。谁加测试都得手工改脚本，少改一次就「以为全绿」。
  * 这个跑测器是**发现式**的 —— 目录里有什么就跑什么。
  *
  * 用法：
- *   node test/all.mjs                     # 全跑（失败自动隔离复跑一次）
+ *   node test/all.mjs                     # 全跑（默认 4 路并行 + 红的串行复跑一次）
  *   node test/all.mjs --only ledger       # 只跑文件名含 ledger 的
  *   node test/all.mjs --dir <目录>        # 跑另一个目录（自测用）
  *   node test/all.mjs --quiet             # 只打失败的
+ *   node test/all.mjs --serial            # 强制串行（排查并行互踩时用）
+ *   TEST_PARALLEL=8 node test/all.mjs     # 改并发路数
+ *   TEST_TIMEOUT_MS=30000 node test/all.mjs # 改单测上限（默认 90s）
  *   TEST_NO_RETRY=1 node test/all.mjs     # 关掉复跑（CI 想严格时用）
  *   node test/all.mjs --strict            # 跑测期间往真实仓库写文件也算失败（收工/CI 用）
  *
@@ -24,12 +27,19 @@
  * 复跑是**单独**跑的（不与其它测试并发），所以它复现的就是「同一份代码、更小的负载」；
  * 复跑绿说明红来自环境抖动，不是断言。
  *
+ * 并行（2026-11-30 改）：
+ *   原来全串行 + 单测 600 秒上限，实测跑不完 —— 一个通道掉线就逐个干等到超时，
+ *   21 个有界文件就吃掉两分钟，全量直接被人 kill 掉。现在：
+ *   - 默认 4 路并发（TEST_PARALLEL 可调）。抢 GUI/窗口/鼠标的测试走**独占队列**串行跑，
+ *     不和别人抢窗口。
+ *   - 单测上限默认 90 秒（TEST_TIMEOUT_MS 可调）。把「等死」从 600s 压到 90s。
+ *   - 红的仍然串行复跑一次 —— 并行带来的假红由这层兜住，三态语义不变。
+ *
  * 其它取舍：
- *   - **串行**。测试里有抢锁、抢 GUI 通道、写 _probe 的，并行会互相踩。
- *   - **独立子进程 + 超时**。某个测试挂死不能拖垮整批；超时按 600 秒算。
+ *   - **独立子进程 + 超时**。某个测试挂死不能拖垮整批。
  *   - 红的时候要能分清**超时**与**断言失败**：超时是 ETIMEDOUT 或输出里出现超时字样。
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +47,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const SELF = path.basename(fileURLToPath(import.meta.url));
-const TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS || 600000) || 600000;
+const TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS || 90000) || 90000;
 
 const argv = process.argv.slice(2);
 const pick = (flag, dflt) => {
@@ -48,10 +58,13 @@ const only = pick('--only', '');
 const dirArg = pick('--dir', '');
 const DIR = dirArg ? path.resolve(dirArg) : HERE;
 const quiet = argv.includes('--quiet');
+const forceSerial = argv.includes('--serial');
+const PARALLEL = forceSerial ? 1 : Math.max(1, Number(process.env.TEST_PARALLEL || 4) || 4);
+// 抢 GUI 窗口 / 鼠标 / 单例锁的测试：必须独占跑，否则并行会互相把对方点掉。
+const EXCLUSIVE_RE = /trae|workbuddy|doubao|gui|browser|desktop|ocr|e2e|screenshot/i;
+
 // 复跑只允许在最外两层发生（最外层跑测器 + 它 spawn 的直接子进程），再深就直接算红，
 // 防止「测试里再跑一次全量」这种结构无限套下去。
-// 注意不能用一刀切的 TEST_ALL_RETRY=1 —— 那会把嵌套调用的正常复跑也关掉
-// （all_runner.test.mjs 里就是要验复跑本身，曾被自己关掉导致 5 条假红）。
 const DEPTH = Number(process.env.TEST_ALL_DEPTH || 0) || 0;
 const noRetry = process.env.TEST_NO_RETRY === '1' || DEPTH >= 2;
 
@@ -67,39 +80,60 @@ if (!files.length) {
   process.exit(2);
 }
 
-console.log('跑 ' + files.length + ' 个测试文件' + (only ? '（--only ' + only + '）' : '') + (noRetry ? '（不复跑）' : '') + '：');
+const exclusive = files.filter((f) => EXCLUSIVE_RE.test(f));
+const pool = files.filter((f) => !EXCLUSIVE_RE.test(f));
 
-// 真超时信号（spawnSync 的 ETIMEDOUT 或子进程自己打出来的 ETIMEDOUT / timed out）
+console.log('跑 ' + files.length + ' 个测试文件'
+  + (only ? '（--only ' + only + '）' : '')
+  + (noRetry ? '（不复跑）' : '')
+  + ' · ' + PARALLEL + ' 路并行'
+  + (exclusive.length ? ' · ' + exclusive.length + ' 个独占串行' : '')
+  + ' · 单测上限 ' + (TIMEOUT_MS / 1000) + 's');
+
+// 真超时信号（子进程被打死 或 自己打出来的 ETIMEDOUT / timed out）
 const HARD_TIMEOUT = /ETIMEDOUT|timed out|timed-out/i;
 // 只是「提到超时」——测试正文里出现这两个字很正常，不能据此判它超时（曾被自己的断言带偏）
 const SOFT_TIMEOUT = /超时|timeout/i;
 
 function runOnce(f) {
-  const t0 = Date.now();
-  const r = spawnSync(process.execPath, [path.join(DIR, f)], {
-    cwd: ROOT,
-    encoding: 'utf8',
-    timeout: TIMEOUT_MS,
-    // 子测试里有的会 spawn 自己的子进程（GUI/agent），继承环境但不要 stdin
-    stdio: ['ignore', 'pipe', 'pipe'],
-    // ATWO_COST=0：测试里的注入 ask 是假通道，跑一次全量就会往真账本写几百条假调用。
-    // 记账是给主路径用的，测试不该动钱账（2026-11-21 实测污染 204 条）。
-    env: { ...process.env, TEST_ALL_DEPTH: String(DEPTH + 1), ATWO_COST: '0' },
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    let out = '';
+    let killed = false;
+    let settled = false;
+    const child = spawn(process.execPath, [path.join(DIR, f)], {
+      cwd: ROOT,
+      // 子测试里有的会 spawn 自己的子进程（GUI/agent），继承环境但不要 stdin
+      stdio: ['ignore', 'pipe', 'pipe'],
+      // ATWO_COST=0：测试里的注入 ask 是假通道，跑一次全量就会往真账本写几百条假调用。
+      // 记账是给主路径用的，测试不该动钱账（2026-11-21 实测污染 204 条）。
+      env: { ...process.env, TEST_ALL_DEPTH: String(DEPTH + 1), ATWO_COST: '0' },
+      windowsHide: true,
+    });
+    const timer = setTimeout(() => {
+      killed = true;
+      try { child.kill('SIGKILL'); } catch { /* 已经退出 */ }
+    }, TIMEOUT_MS);
+    const done = (code, err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const ms = Date.now() - t0;
+      const ok = !killed && !err && code === 0;
+      const kind = ok ? 'ok'
+        : (killed || (err && err.code === 'ETIMEDOUT') || HARD_TIMEOUT.test(out) ? 'timeout'
+          : (SOFT_TIMEOUT.test(out) ? 'timeout-suspect' : 'assert'));
+      resolve({ f, ok, ms, timedOut: killed, code, out, kind });
+    };
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { out += d; });
+    child.on('error', (e) => done(null, e));
+    child.on('close', (code) => done(code, null));
   });
-  const ms = Date.now() - t0;
-  const timedOut = Boolean(r.error && r.error.code === 'ETIMEDOUT');
-  const out = (r.stdout || '') + (r.stderr || '');
-  const ok = !timedOut && r.status === 0;
-  // 红的类别：超时 / 断言失败。前者多为环境，后者多为代码 —— 混在一起就没法判断严重性。
-  const kind = ok ? 'ok'
-    : (timedOut || HARD_TIMEOUT.test(out) ? 'timeout'
-      : (SOFT_TIMEOUT.test(out) ? 'timeout-suspect' : 'assert'));
-  return { f, ok, ms, timedOut, code: r.status, out, kind };
 }
 
 // 跑测前后的工作区快照：测试写到真实仓库里 = 污染。
 // 判据是**新增**（跑完多出来的路径），不是差异总量 —— 别人同时在改工作区不会冤枉测试。
-// 默认只报告；--strict 才把它算失败（CI 或收工前用）。
 function gitSnapshot() {
   const r = spawnSync('git', ['status', '--porcelain', '-z'], { cwd: ROOT, encoding: 'utf8' });
   if (r.status !== 0) return null;
@@ -109,6 +143,7 @@ function gitSnapshot() {
   }
   return map;
 }
+
 const strict = argv.includes('--strict');
 const snapBefore = gitSnapshot();
 const t = (ms) => (ms / 1000).toFixed(1) + 's';
@@ -116,25 +151,43 @@ const startedAll = Date.now();
 const passed = [];
 const flaky = [];
 const failed = [];
+const results = new Map();
 
-for (const f of files) {
-  const first = runOnce(f);
-  if (first.ok) {
-    passed.push(first);
-    if (!quiet) console.log('  ✓ ' + f + '  ' + t(first.ms));
-    continue;
+// 并行池：PARALLEL 个 worker 抢同一条队列
+let cursor = 0;
+const workers = Array.from({ length: Math.min(PARALLEL, pool.length) }, async () => {
+  while (cursor < pool.length) {
+    const f = pool[cursor++];
+    if (!quiet) process.stdout.write('  · ' + f + ' … ');
+    const r = await runOnce(f);
+    results.set(f, r);
+    if (!quiet) process.stdout.write(r.ok ? '✓ ' + t(r.ms) + '\n' : (r.kind === 'timeout' ? '⌛ ' : '✗ ') + t(r.ms) + '\n');
   }
+});
+await Promise.all(workers);
+
+// 独占队列：串行，跑完一个再下一个
+for (const f of exclusive) {
+  if (!quiet) process.stdout.write('  · ' + f + ' （独占）… ');
+  const r = await runOnce(f);
+  results.set(f, r);
+  if (!quiet) process.stdout.write(r.ok ? '✓ ' + t(r.ms) + '\n' : '✗ ' + t(r.ms) + '\n');
+}
+
+// 结算：按文件名顺序，保三态语义 + 红的串行复跑
+for (const f of files) {
+  const first = results.get(f);
+  if (!first) continue;
+  if (first.ok) { passed.push(first); continue; }
   let verdict = first;
   let retried = false;
   if (!noRetry) {
-    const again = runOnce(f);
+    verdict = await runOnce(f);
     retried = true;
-    verdict = again;
   }
   if (verdict.ok) {
     flaky.push({ ...first, retryMs: verdict.ms });
-    console.log('  ⟳ ' + f + '  ' + t(first.ms) + ' 首红 → 单跑 ' + t(verdict.ms) + ' 绿（假红：' + first.kind + '）'
-      + (first.code != null ? '' : ''));
+    console.log('  ⟳ ' + f + '  ' + t(first.ms) + ' 首红 → 单跑 ' + t(verdict.ms) + ' 绿（假红：' + first.kind + '）');
   } else {
     failed.push({ ...verdict, firstKind: first.kind, firstMs: first.ms, retried });
     console.log('  ✗ ' + f + '  ' + t(verdict.ms)
@@ -144,6 +197,12 @@ for (const f of files) {
 }
 
 const totalS = ((Date.now() - startedAll) / 1000).toFixed(1);
+const slow = [...results.values()].filter((r) => r.ms > TIMEOUT_MS * 0.8).sort((a, b) => b.ms - a.ms);
+
+if (slow.length && !quiet) {
+  console.log('\n──── 接近单测上限（下次别再往上顶，先看它是不是在等一个掉线的通道）────');
+  for (const x of slow) console.log('  ⏱ ' + x.f + '  ' + t(x.ms) + ' / 上限 ' + t(TIMEOUT_MS));
+}
 
 if (flaky.length) {
   console.log('\n──── 假红（首跑红、单跑绿；不算失败，但要看见）────');
@@ -179,8 +238,6 @@ if (polluted.length) {
   if (strict) console.log('  （--strict：算失败）');
 }
 if (touched.length) {
-  // 不判死：别人（或我自己）可能正在同一个工作区里改文件，跑测期间 mtime/状态变了。
-  // 但如果这些文件跟代码无关，就该怀疑是测试写了已跟踪文件 —— 用 git diff 看一眼比猜快。
   console.log('\n──── 跑测期间被改动的已跟踪文件（不判失败，请 git diff 确认是谁改的）────');
   for (const x of touched.slice(0, 20)) console.log('  ~ ' + x);
 }

@@ -85,7 +85,16 @@ test('上限截断，默认 ACCEPT_MAX', () => {
 test('formatGateBrief 全绿只出两行，红只列红步', () => {
   const ok = formatGateBrief({ ok: true, elapsedMs: 5, failed: [], steps: [{ name: 'closure', ok: true, detail: 'x' }] });
   assert.equal(ok.split(NL).length, 1);
-  assert.ok(ok.includes('九步全绿'));
+  // 原来断言的是 '九步全绿' —— 那是对「步数」的断言，步数一加就假红
+  // （formatGateBrief 现在报的是实际条数）。这里只锁契约：全绿时要点出绿数。
+  assert.ok(/闸门 ✓ \d+ 绿/.test(ok), '全绿时要点出绿数：' + ok);
+  // 跳过不许并进绿数 —— 2026-11-29 审计 P1-8 的契约点，顺手锁住
+  const sk = formatGateBrief({
+    ok: true, elapsedMs: 5, failed: [],
+    steps: [{ name: 'closure', ok: true, detail: 'x' }, { name: 'tests', ok: true, skip: true, detail: '--no-tests' }],
+  });
+  assert.ok(sk.includes('1 绿'), '重跳过的那步不许算进绿数：' + sk);
+  assert.ok(sk.includes('1 跳过'), '跳过要单独说：' + sk);
   const bad = formatGateBrief({ ok: false, elapsedMs: 7, failed: ['accept'], steps: [{ name: 'accept', ok: false, detail: '验收未过：lib/x.mjs' }] });
   const lines = bad.split(NL);
   assert.ok(lines[0].includes('accept'));

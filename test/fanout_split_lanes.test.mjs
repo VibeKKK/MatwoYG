@@ -6,8 +6,14 @@
 // 通道选型说明：PRD 建议 lanes: ['codebuddy','trae']，但 trae 在 LANE_DEFS 里的角色只有 review，
 // planLanes(role='writer') 会直接抛「trae 不能当 writer」。所以这里用同样能当写手的 ollama
 // 顶替第二条通道 —— 编队里「两条不同通道」这件事不变，只是名字换了。
+import os from 'node:os';
+import path from 'node:path';
 import { LANE_DEFS } from '../lib/lanes.mjs';
 import { runFanout } from '../lib/fanout-run.mjs';
+
+// 隔离通道账本（2026-11-30）：planLanes 会按账本削路，账本是活数据 ——
+// 不隔离的话，「至少两条不同通道」这条断言会随昨晚谁被判重做而随机变红。
+process.env.ATWO_REPUTATION_PATH = path.join(os.tmpdir(), 'atwo-rep-split-' + process.pid + '.jsonl');
 
 let pass = 0;
 let fail = 0;

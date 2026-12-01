@@ -19,6 +19,11 @@ import { engines as adapterEngines, sniff as adapterSniff, unify as adapterUnify
 import { indexOf as artifactIndexOf, writeIndex as artifactWriteIndex, formatIndex as artifactFormatIndex } from './lib/artifact-index.mjs';
 import { toRows as queryToRows, queryTables, formatQuery as queryFormat, sqlHint as querySqlHint } from './lib/index-query.mjs';
 import * as COUNCIL from './lib/council-cli.mjs';
+import * as PROOF from './lib/proof.mjs';
+import * as REPOMAP from './lib/repomap.mjs';
+import * as DIFFSCOPE from './lib/diffscope.mjs';
+import * as IMPACT from './lib/impact.mjs';
+import * as SPEC from './lib/spec-check.mjs';
 import * as VMJUDGE from './vm/judge.mjs';
 import * as MEASURE from './lib/measure.mjs';
 import * as VERIFIED from './lib/verified-log.mjs';
@@ -49,7 +54,7 @@ import { makeQueueVerb } from './lib/queue-cli.mjs';
 import { makeCostVerb } from './lib/cost-cli.mjs';
 import { makePoolVerb } from './lib/pool-cli.mjs';
 import { makeReviewVerb } from './lib/review-cli.mjs';
-import { resolveAsk, laneIds, AUTO_LANES, resolveLaneId } from './lib/lanes.mjs';
+import { resolveAsk, laneIds, AUTO_LANES, resolveLaneId, suggestLane } from './lib/lanes.mjs';
 import { makeArmyVerb } from './lib/army-cli.mjs';
 import { makeTriageVerb } from './lib/triage-cli.mjs';
 import { makeBlindVerb } from './lib/blind-objective.mjs';
@@ -87,6 +92,7 @@ import * as DECIDE from './lib/decision.mjs';
 import { makeSpotVerb } from './lib/spot-cli.mjs';
 import { shouldSpot, pickSpot, runSpot, recordSpot, checkRoute } from './lib/spotcheck.mjs';
 import { routeTask as routeTaskOf } from './lib/swarm.mjs';
+import { startBg, listJobs, readJob, jobsDir } from './lib/bg.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // 三个环境变量是测试缝（与 ATWO_TASKS_DIR 同一个理由）：测试要造「日志不可写」「假 orchestra」，
@@ -1808,15 +1814,18 @@ async function cmdBare() {
   console.log('mg — 给你的东西一个能核的结论');
   console.log('');
   console.log('你会用到的就这几条：');
+  console.log('  mg status                  三家引擎现在什么状态（一屏，不派活不花钱）');
   console.log('  mg check <文件或产物目录>    这份东西到底行不行（几秒，不派活不花钱）');
-  console.log('  mg gate                    收工闸门：闭包/语法/契约/测试/未提交，九步');
+  console.log('  mg gate                    收工闸门：闭包/语法/契约/测试/验收/未提交，十来步');
   console.log('  mg judge --z 0.6,1.2       一组可复算指标 → 三值结论 + 置信度');
   console.log('  mg fanout "…" --parts 4 --dry-run   先看它打算派几路、跑多久');
   console.log('  mg patch "…"               让子会话改代码并写回（红了带红点重派一次）');
   console.log('  mg offer "…"               投一个任务进收件箱，之后不用管（每 5 分钟跑一次）');
+  console.log('  mg attack <list|probe>      拿别人重放不出来的样本打它，看哪还漏（只报不修）');
+  console.log('  mg evolve                  让它自己进化一代，结果记进编年史');
   console.log('  mg doctor                  这台机器现在能干什么、缺什么、怎么补');
   console.log('');
-  console.log('其余 44 个是工作台（池/队列/账本/盲测/分诊…），不在默认视野里：');
+  console.log('其余是工作台（池/队列/账本/盲测/分诊…），不在默认视野里：');
   console.log('  mg dev list                看全部分类');
   console.log('  mg dev <动词> [参数…]      直接调一个');
   console.log('');
@@ -1978,8 +1987,127 @@ if (JSON_MODE) {
   process.stderr.write = collect;
 }
 
-const cmdFanout = makeFanoutVerb({ EXIT, RESULT, HERE, die, activeTask });
-const cmdPatch = makePatchVerb({ EXIT, RESULT, HERE, die });
+const fanoutVerb = makeFanoutVerb({ EXIT, RESULT, HERE, die, activeTask });
+const patchVerb = makePatchVerb({ EXIT, RESULT, HERE, die });
+
+/**
+ * --bg：起完就返回 jobId，不阻塞。
+ *
+ * 为什么只在这一层剥开关：fanout / patch 的本体在 lib/ 里，它们把不认识的 token 当任务文本，
+ * 把 --bg 原样传下去会变成「任务里多了两个字符」这种最难查的 bug。
+ * 不带 --bg 时**逐字原样转发**，前台行为一点没变。
+ */
+function withBg(verb, impl) {
+  return async function bgAware(args, R) {
+    if (!args.includes('--bg')) return impl(args, R);
+    const a = args.filter((x) => x !== '--bg');
+    if (a.includes('--dry-run')) {
+      // 两个开关语义打架：dry-run 只打印，后台化没有意义。明说，不静默挑一个。
+      console.log('（--bg 和 --dry-run 冲突：dry-run 什么都不跑，不需要后台；这次按前台 dry-run）');
+      return impl(a, R);
+    }
+    if (!a.filter((x) => !String(x).startsWith('-')).length) {
+      return die(['用法：atwo ' + verb + ' "<任务>" --bg', '', '  --bg 只是把「跑完再返回」换成「起完就返回 jobId」，任务文本还是要给。'].join(String.fromCharCode(10)), EXIT.usage);
+    }
+    const r = await startBg({ mgDir: HERE, verb, args: a });
+    R.data = { bg: true, verb, jobId: r.jobId, logPath: r.logPath, metaPath: r.metaPath, ok: r.ok };
+    if (!r.ok) {
+      R.error = '后台没起来：' + r.error;
+      if (JSON_MODE) return EXIT.channel;
+      console.log('✗ 后台没起来：' + r.error);
+      console.log('  （失败 meta 已落：' + r.metaPath + '）');
+      return EXIT.channel;
+    }
+    if (JSON_MODE) return EXIT.ok;
+    console.log('已在后台起：' + r.jobId);
+    console.log('  看它：  atwo job ' + r.jobId);
+    console.log('  看全部：atwo jobs');
+    console.log('  日志：  ' + r.logPath);
+    console.log('（这条命令已经返回，没有阻塞；它自己跑完才写 meta）');
+    return EXIT.ok;
+  };
+}
+
+const cmdFanout = withBg('fanout', fanoutVerb);
+const cmdPatch = withBg('patch', patchVerb);
+
+/** meta 里的时间是 ISO(UTC)，jobId 前缀是本地时间 —— 人读的时候一律换成同一个时区，不然对不上号。 */
+function localStamp(iso) {
+  if (!iso) return '?';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const p = (v) => String(v).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+
+/** 后台任务一览：只读 .atw/jobs 里的 meta，不起进程。 */
+async function cmdJobs(args = [], R = RESULT) {
+  const { val: limitRaw } = takeOpt(args, '--limit');
+  const limit = Math.max(1, Math.floor(Number(limitRaw) || 20));
+  const jobs = listJobs(HERE, limit);
+  R.data = { dir: jobsDir(HERE), limit, count: jobs.length, jobs };
+  const fmtDur = (ms) => (ms == null ? '-' : ms < 1000 ? ms + 'ms' : ms < 60000 ? (ms / 1000).toFixed(1) + 's' : Math.floor(ms / 60000) + 'm' + Math.round((ms % 60000) / 1000) + 's');
+  if (!jobs.length) {
+    if (JSON_MODE) return EXIT.ok;
+    console.log('还没有后台任务（' + jobsDir(HERE) + ' 里没有 meta）。');
+    console.log('起一个：atwo fanout "<任务>" --bg');
+    return EXIT.ok;
+  }
+  if (JSON_MODE) return EXIT.ok;
+  console.log('后台任务（最新在前，共 ' + jobs.length + ' 条' + (jobs.length >= limit ? '，--limit ' + limit + ' 截断' : '') + '）：');
+  for (const j of jobs) {
+    const dur = fmtDur(j.startedAt && j.endedAt ? Date.parse(j.endedAt) - Date.parse(j.startedAt) : null);
+    const state = j.running ? 'running' : j.ok ? 'ok     ' : 'FAILED ';
+    const code = j.code == null ? '-' : String(j.code);
+    console.log('  ' + j.jobId + '  ' + j.verb.padEnd(8) + ' ' + state + ' code ' + code.padStart(2) + '  ' + dur.padStart(7) + '  ' + localStamp(j.startedAt));
+  }
+  console.log('');
+  console.log('看一个：atwo job <jobId>');
+  return EXIT.ok;
+}
+
+/** 查一个后台任务：状态 / 退出码 / 用时 / 日志尾。 */
+async function cmdJob(args = [], R = RESULT) {
+  const { val: tailRaw, rest } = takeOpt(args, '--tail');
+  const id = String(rest.find((a) => !String(a).startsWith('-')) || '').trim();
+  if (!id) {
+    return die([
+      '用法：atwo job <jobId> [--tail 20]',
+      '',
+      '  jobId 从 atwo jobs 拿（形如 20261118-030657-n6zd）。',
+      '  只读 meta 与日志尾，不起进程、不改任何东西。',
+    ].join(String.fromCharCode(10)), EXIT.usage);
+  }
+  const r = readJob(HERE, id, { tail: Number(tailRaw) || 20 });
+  R.data = r;
+  if (!r.found) {
+    if (JSON_MODE) return EXIT.precondition;
+    console.log('没有这个后台任务：' + id);
+    console.log(r.reason === 'bad-id'
+      ? '  id 格式不对（应为 20261118-030657-n6zd 这样：8 位日期-6 位时间-4 位随机）'
+      : '  ' + jobsDir(HERE) + ' 里没有它的 meta —— 可能是别的目录起的，或者根本没起过。');
+    console.log('看看有哪些：atwo jobs');
+    return EXIT.precondition;
+  }
+  // 注意：任务自己失败**不算**这条命令失败 —— 读成功了就是读成功了。
+  // 任务成败看 data.ok / data.code（这里也照打出来）。
+  if (JSON_MODE) return EXIT.ok;
+  const fmtDur = (ms) => (ms == null ? '-' : ms < 1000 ? ms + 'ms' : ms < 60000 ? (ms / 1000).toFixed(1) + 's' : Math.floor(ms / 60000) + 'm' + Math.round((ms % 60000) / 1000) + 's');
+  console.log('任务：' + r.jobId + '（' + (r.verb || '?') + '）');
+  console.log('状态：' + (r.state === 'running' ? '还在跑（meta 还没写 endedAt）' : r.state === 'done' ? '跑完了，成功' : '跑完了，失败'));
+  console.log('退出码：' + (r.code == null ? '还没出来' : r.code) + ' · 用时：' + fmtDur(r.durationMs));
+  console.log('开始：' + localStamp(r.startedAt) + ' · 结束：' + (r.endedAt ? localStamp(r.endedAt) : '没结束'));
+  if (r.error) console.log('错误：' + r.error);
+  if (r.broken) console.log('注意：meta 存在但解析不出 JSON —— 可能是写到一半被打断的。');
+  console.log('日志：' + r.logPath + '（' + r.logBytes + ' 字节' + (r.logClipped ? '，下面只取尾部' : '') + '）');
+  if (r.tail.length) {
+    console.log('--- 日志尾 ' + r.tail.length + ' 行 ---');
+    for (const line of r.tail) console.log(line);
+  } else {
+    console.log('（日志还是空的）');
+  }
+  return EXIT.ok;
+}
 // 投递：把一句话变成 drain 认得的纸。它不派活 —— 派活的是计划任务，这里只负责「有人能往里放」。
 function cmdOffer(args = [], R = RESULT) {
   const { val: laneRaw, rest: r1 } = takeOpt(args, '--lane');
@@ -2527,7 +2655,7 @@ const cmdDispatch = async (args = [], RESULT = { data: {} }) => {
   if (candFile) {
     let p;
     try {
-      p = pickRun({ file: candFile, judgeSelfcheck: opt('--judge-selfcheck') ? JSON.parse(opt('--judge-selfcheck')) : undefined, compose: !args.includes('--no-compose') });
+      p = pickRun({ file: candFile, judgeSelfcheck: opt('--judge-selfcheck') ? JSON.parse(opt('--judge-selfcheck')) : undefined, pin: opt('--pin') || '', compose: !args.includes('--no-compose') });
     } catch (e) {
       RESULT.error = '择优算不了：' + (e && e.message);
       process.stdout.write(RESULT.error + String.fromCharCode(10));
@@ -2587,6 +2715,64 @@ async function cmdExternal(args = [], R = RESULT) {
   R.data = { external: { sub: 'show', quota: s.quota, days: s.days, fullDays: s.full, usedDays: s.anyUse, perDay: s.perDay, ledger: s.ledger, bad: s.bad } };
   if (JSON_MODE) { process.stdout.write(JSON.stringify(R.data.external, null, 2) + String.fromCharCode(10)); return EXIT.ok; }
   console.log(s.text);
+  return EXIT.ok;
+}
+
+/**
+ * proof —— 交付真跑证据（2026-11-30 加）。
+ * 回答一个问题：这句「已修好」，机器上有没有一次真的运行作证。
+ *   atwo proof "<做了什么>" --cmd "<命令>"    真跑一遍并记账（最常见）
+ *   atwo proof "<做了什么>" --code 0        手工登记（已经跑过、只是补记）
+ *   atwo proof --show                       看最近记了什么
+ * gate 的 delivery-proof 步读这本账；--require-proof 时缺记录算失败。
+ */
+async function cmdProof(args = [], R = RESULT) {
+  const a = args || [];
+  const FLAGS = new Set(['--cmd', '--timeout', '--files', '--code', '--note', '--n', '--by']);
+  const take = (name) => {
+    const i = a.indexOf(name);
+    if (i < 0) return null;
+    const v = a[i + 1];
+    return v == null || FLAGS.has(String(v)) ? null : String(v);
+  };
+  const pos = [];
+  for (let i = 0; i < a.length; i += 1) {
+    if (FLAGS.has(String(a[i]))) { i += 1; continue; }
+    if (!String(a[i]).startsWith('--')) pos.push(String(a[i]));
+  }
+  const cwd = process.cwd();
+  if (a.includes('--show') || a.includes('--list') || (!pos.length && !take('--cmd') && !take('--code'))) {
+    const n = Number(take('--n')) || 20;
+    const rows = PROOF.readProofs(cwd, { n });
+    const v = PROOF.proofVerdict(cwd);
+    R.data = { proofs: { n: rows.length, rows, verdict: v, path: PROOF.PROOF_REL } };
+    if (JSON_MODE) { process.stdout.write(JSON.stringify(R.data.proofs, null, 2) + String.fromCharCode(10)); return EXIT.ok; }
+    console.log('真跑账本 ' + PROOF.PROOF_REL + ' · ' + rows.length + ' 条');
+    console.log(PROOF.formatProofs(rows));
+    console.log('');
+    console.log((v.ok ? '✓ ' : '✗ ') + v.why);
+    return v.required && !v.ok ? EXIT.accept : EXIT.ok;
+  }
+  const what = pos.join(' ').trim() || take('--note') || '(无描述)';
+  const cmd = take('--cmd');
+  const files = take('--files') ? take('--files').split(',').map((x) => x.trim()).filter(Boolean) : null;
+  if (cmd) {
+    const timeoutMs = Number(take('--timeout')) || 120000;
+    const r = await PROOF.runProof(cwd, { what, cmd, timeoutMs, files });
+    R.data = { proof: r };
+    if (JSON_MODE) { process.stdout.write(JSON.stringify(r, null, 2) + String.fromCharCode(10)); return r.ok ? EXIT.ok : EXIT.accept; }
+    console.log((r.ok ? '✓ ' : '✗ ') + what + ' · exit ' + (r.code == null ? '超时' : r.code) + ' · ' + r.ms + 'ms');
+    if (r.outTail) console.log(String(r.outTail).trim().split(/\r?\n/).slice(-6).join(String.fromCharCode(10)));
+    return r.ok ? EXIT.ok : EXIT.accept;
+  }
+  const code = take('--code');
+  const row = PROOF.recordProof(cwd, {
+    what, code: code == null ? 0 : Number(code),
+    files, by: take('--by') || (process.env.ATWO_ACTOR || 'agent'),
+  });
+  R.data = { proof: row };
+  if (JSON_MODE) { process.stdout.write(JSON.stringify(row, null, 2) + String.fromCharCode(10)); return EXIT.ok; }
+  console.log('已记：' + what + (code != null ? ' · exit ' + code : '') + '（手工登记，没有命令输出）');
   return EXIT.ok;
 }
 
@@ -2658,13 +2844,136 @@ async function cmdLane(args = [], R = RESULT) {
     return row ? EXIT.ok : EXIT.accept;
   }
   const p = REP.pick(led.rows);
-  R.data = { lane: { sub: 'pick', pick: { lane: p.lane, why: p.why }, lanes: p.agg } };
+  // 2026-11-30：账本回答「谁靠谱」，但回答不了「这个活该给谁」——
+  // 一个短任务派给 codebuddy（8.5s）而不是 deepseek（453ms）就是白等 8 秒。
+  // 给了任务文本才给建议；没给就只报账本，不猜。
+  const taskText = rest.filter((x) => !String(x).startsWith('-')).join(' ').trim();
+  const sug = taskText ? suggestLane(taskText) : null;
+  R.data = { lane: { sub: 'pick', pick: { lane: p.lane, why: p.why }, suggest: sug, lanes: p.agg } };
   console.log(REP.formatPick(p));
+  if (sug) console.log(String.fromCharCode(10) + '按这次的任务挑：' + sug.lane + ' —— ' + sug.why
+    + (sug.alternates && sug.alternates.length ? '（备选 ' + sug.alternates.join(' / ') + '）' : ''));
   // 没数据要和「判不了」用同一档退出码：4 = 不知道，不是 0（0 会被下游当成「推荐成功」）
   return p.lane ? EXIT.ok : EXIT.accept;
 }
 
-const table = { dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, reconcile: cmdReconcile, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
+/**
+ * atwo map —— 仓库地图（吸收 Aider 的做法）。
+ * 给读不到仓库的判官一张结构图：谁在哪、被谁依赖、负责什么。
+ * 它不喂代码，只喂结构 —— 目的是让判定有落点，不是让 AI 读仓库。
+ */
+async function cmdMap(args = [], R = RESULT) {
+  const a = args || [];
+  const FLAGS = new Set(['--task', '--budget', '--diff', '--base']);
+  const take = (name) => {
+    const i = a.indexOf(name);
+    if (i < 0) return null;
+    const v = a[i + 1];
+    return v == null || FLAGS.has(String(v)) ? null : String(v);
+  };
+  const pos = [];
+  for (let i = 0; i < a.length; i += 1) {
+    if (FLAGS.has(String(a[i]))) { i += 1; continue; }
+    if (!String(a[i]).startsWith('--')) pos.push(String(a[i]));
+  }
+  const cwd = process.cwd();
+  const task = pos.join(' ').trim() || take('--task') || '';
+  const budgetChars = Number(take('--budget')) || 3000;
+  let changed = '';
+  let scope = null;
+  if (a.includes('--diff')) {
+    scope = DIFFSCOPE.diffScope(cwd, { base: take('--base') || 'HEAD', maxChars: budgetChars });
+    changed = scope.ok ? scope.files.map((f) => f.path).join(' ') : '';
+  }
+  const map = REPOMAP.buildRepoMap(cwd, { task, budgetChars, changed });
+  R.data = { map: { ...map, scope: scope ? { ok: scope.ok, one: DIFFSCOPE.scopeOneLiner(scope), files: scope.files } : null } };
+  if (JSON_MODE) { process.stdout.write(JSON.stringify(R.data.map, null, 2) + String.fromCharCode(10)); return EXIT.ok; }
+  process.stdout.write(map.text + String.fromCharCode(10));
+  if (scope) process.stdout.write(String.fromCharCode(10) + DIFFSCOPE.scopeOneLiner(scope) + String.fromCharCode(10));
+  return EXIT.ok;
+}
+
+/**
+ * atwo scope —— 增量视野（吸收 CodeRabbit 的做法：只审改动面）。
+ * 全仓审查 = 把没改过的代码当待审材料，父审的注意力被摊薄到几万行里。
+ */
+async function cmdScope(args = [], R = RESULT) {
+  const a = args || [];
+  const FLAGS = new Set(['--base', '--max', '--only']);
+  const take = (name) => {
+    const i = a.indexOf(name);
+    if (i < 0) return null;
+    const v = a[i + 1];
+    return v == null || FLAGS.has(String(v)) ? null : String(v);
+  };
+  const cwd = process.cwd();
+  const only = take('--only') ? take('--only').split(',').map((s) => s.trim()).filter(Boolean) : null;
+  const scope = DIFFSCOPE.diffScope(cwd, {
+    base: take('--base') || 'HEAD',
+    maxChars: Number(take('--max')) || 8000,
+    only,
+  });
+  R.data = { scope: { ok: scope.ok, err: scope.err, one: DIFFSCOPE.scopeOneLiner(scope), chars: scope.chars, files: scope.files, text: scope.text } };
+  if (JSON_MODE) { process.stdout.write(JSON.stringify(R.data.scope, null, 2) + String.fromCharCode(10)); return scope.ok ? EXIT.ok : EXIT.channel; }
+  if (!scope.ok) { console.log('✗ ' + scope.err); return EXIT.channel; }
+  console.log(DIFFSCOPE.scopeOneLiner(scope));
+  for (const f of scope.files) console.log('  ' + f.status + ' ' + f.path + ' +' + f.add + ' −' + f.del);
+  if (a.includes('--text')) console.log(String.fromCharCode(10) + scope.text);
+  return EXIT.ok;
+}
+
+/**
+ * atwo impact —— 跨文件影响（吸收 Greptile 的那一半：改了什么 → 谁会被弄坏）。
+ * 只做集合运算：调用方 import 的名字，改动后还在不在。BREAKING 时不猜，直接红。
+ */
+async function cmdImpact(args = [], R = RESULT) {
+  const a = args || [];
+  const FLAGS = new Set(['--base', '--only']);
+  const take = (name) => {
+    const i = a.indexOf(name);
+    if (i < 0) return null;
+    const v = a[i + 1];
+    return v == null || FLAGS.has(String(v)) ? null : String(v);
+  };
+  const cwd = process.cwd();
+  const only = take('--only') ? take('--only').split(',').map((s) => s.trim()).filter(Boolean) : null;
+  const imp = IMPACT.impactOf(cwd, { base: take('--base') || 'HEAD', only });
+  R.data = { impact: imp };
+  if (JSON_MODE) { process.stdout.write(JSON.stringify(imp, null, 2) + String.fromCharCode(10)); return imp.err ? EXIT.channel : (imp.ok ? EXIT.ok : EXIT.accept); }
+  if (imp.err) { console.log('✗ 影响面算不出来：' + imp.err); return EXIT.channel; }
+  console.log(IMPACT.formatImpact(imp));
+  return imp.ok ? EXIT.ok : EXIT.accept;
+}
+
+/**
+ * atwo dod —— 条款追溯（吸收 spec-kit 的做法：每一条都要有人认领）。
+ * 为什么叫 dod 不叫 spec：`atwo spec <动词>` 早就是「打这个动词的完整规格」的入口，被占了。
+ * 注意：这条故意不进闸门 —— 它的两条机械条款里有一条就是「跑闸门」，放进闸门就是递归。
+ */
+async function cmdDod(args = [], R = RESULT) {
+  const a = args || [];
+  const sub = a.find((x) => !String(x).startsWith('--')) || 'check';
+  if (sub === 'map') {
+    const src = SPEC.sourcePath(process.cwd());
+    if (!src) { console.log('✗ 找不到 checklist'); return EXIT.precondition; }
+    const md = fs.readFileSync(src.abs, 'utf8');
+    const rows = SPEC.parseChecklist(md);
+    R.data = { spec: { source: src.rel, clauses: rows } };
+    if (JSON_MODE) { process.stdout.write(JSON.stringify(R.data.spec, null, 2) + String.fromCharCode(10)); return EXIT.ok; }
+    console.log('条款 ' + rows.length + ' 条（' + src.rel + '）');
+    for (const c of rows) console.log('  [' + c.id + '] ' + c.section + ' · ' + c.text);
+    return EXIT.ok;
+  }
+  if (sub !== 'check') { console.log('✗ 不认识的子命令「' + sub + '」（只认 check / map）'); return EXIT.usage; }
+  const r = SPEC.checkSpec(process.cwd(), { timeoutMs: Number((a.includes('--timeout') && a[a.indexOf('--timeout') + 1]) || 0) || undefined });
+  R.data = { spec: r };
+  if (JSON_MODE) { process.stdout.write(JSON.stringify(r, null, 2) + String.fromCharCode(10)); return r.err ? EXIT.channel : (r.ok ? EXIT.ok : EXIT.accept); }
+  if (r.err) { console.log('✗ ' + r.err); if (r.mapErr) console.log('  ' + r.mapErr); return EXIT.channel; }
+  console.log(SPEC.formatSpec(r));
+  return r.ok ? EXIT.ok : EXIT.accept;
+}
+
+const table = { proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, reconcile: cmdReconcile, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {

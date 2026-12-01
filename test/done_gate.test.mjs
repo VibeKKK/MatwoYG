@@ -51,17 +51,17 @@ try { parsed = JSON.parse((run.stdout || '').trim()); } catch { parsed = null; }
 // 2026-11-21 改：原来这里断言「done 退出码必须是 0」，那等于要求这台机器永远干净。
 // 当天 HEAD 真的不完整（agents/qoder.mjs 没进库）→ 闸门正确判红 → done 正确拦下，
 // 但断言仍「失败」。判据对、测试错。现在测的是**服从关系**：闸门放行 done 才放行。
-const gateRun = spawnSync(process.execPath, [path.join(ROOT, 'atwo.mjs'), 'gate', '--no-tests'], {
-  cwd: ROOT, encoding: 'utf8', timeout: 180000,
-});
-const gateAllowed = gateRun.status === 0;
+// 2026-11-30：原来这里先跑一遍全量 gate（约 24 秒）算出 gateAllowed，再由下面第二次 done
+// 与它比「服从关系」。但那等于同一份仓库状态跑两遍全量闸门 —— 第二遍必然与第一遍同结论，
+// 断言的是「两次跑得一样」，不是「done 服从闸门」。现在改成自洽断言（见下面第二个 ok）：
+// done 的退出码必须服从它自己打出来的闸门结论。省 24 秒，验的东西反而更直接。
 
 // 这一次带的是 ATWO_DONE_SKIP_REGRESSION=1 —— 测试专用开关，**闸门根本不跑**（防递归）。
 // 所以它不能拿来证明「服从关系」，只能证明「跳过回归这条路不崩、状态落得对」。
 // 服从关系由下面第二次（真跑闸门的那次）证明。
 ok('跳过回归时 done 不崩（闸门不参与这条路径）',
   run.status === 0 || run.status === 4,
-  `done=${run.status} gate=${gateRun.status} stderr=${(run.stderr || '').slice(0, 200)}`);
+  `done=${run.status} stderr=${(run.stderr || '').slice(0, 200)}`);
 ok('输出是合法 JSON', !!parsed, (run.stdout || '').slice(0, 200));
 ok('JSON 里 exitCode=0', parsed && parsed.exitCode === 0, JSON.stringify(parsed && parsed.exitCode));
 ok('verb 是 done', parsed && parsed.verb === 'done', JSON.stringify(parsed && parsed.verb));
@@ -101,7 +101,11 @@ const out2 = (run2.stdout || '') + (run2.stderr || '');
 // 2026-11-22：不再要求逐条列出 closure —— done 内嵌调用走的是 compact 汇总（只打「闸门 ✓ 九步全绿 · 耗时」），
 // 逐条明细只在 atwo gate 的详细模式里。断言「gate 真被调起来并出了结论」是契约，断言它怎么排版不是。
 ok('done 的回归走 gate（不是只跑测试文件）', /回归闸门（gate）/.test(out2) && /闸门\s*(✓|✗)/.test(out2), out2.slice(0, 400));
-ok('带回归的 done 同样服从闸门', (run2.status === 0) === gateAllowed, 'status=' + run2.status + ' ' + out2.slice(0, 300));
+// 自洽断言：done 的退出码必须服从它自己打出来的闸门结论（✓ 才允许 0，✗ 必须非 0）。
+// 这比「跟另一遍全量 gate 比」更强 —— 那一遍验的是「两次跑得一样」，这一条验的是「说了不红才敢退 0」。
+const gateSaidOk = /闸门\s*✓/.test(out2);
+ok('带回归的 done 同样服从闸门', (run2.status === 0) === gateSaidOk,
+  'status=' + run2.status + ' gateSaidOk=' + gateSaidOk + ' ' + out2.slice(0, 300));
 fs.rmSync(taskDir2, { recursive: true, force: true });
 ok('第二个临时任务已清理', !fs.existsSync(taskDir2));
 

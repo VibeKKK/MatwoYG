@@ -44,6 +44,18 @@ function evalCheck(c, rubricVersion) {
     const n = fs.readFileSync(p, 'utf8').split(String.fromCharCode(10)).filter((x) => x.trim()).length;
     return n >= (c.min || 1) ? { ok: true, why: n + ' 条记录' } : { ok: false, why: '只有 ' + n + ' 条，至少要 ' + (c.min || 1) };
   }
+  if (c.kind === 'ledger-ok') {
+    // 「有记录」不等于「验过」—— 失败也记账。这条只数**成功**的那些。
+    const p = path.join(ROOT, c.path);
+    if (!fs.existsSync(p)) return { ok: false, why: '账本是空的（' + c.path + ' 不存在）' };
+    const fld = c.field || 'ok';
+    const rows = fs.readFileSync(p, 'utf8').split(String.fromCharCode(10)).filter((x) => x.trim())
+      .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    const good = rows.filter((r) => (c.eq !== undefined ? r[fld] === c.eq : r[fld] === true));
+    return good.length >= (c.min || 1)
+      ? { ok: true, why: good.length + ' 条成功记录（共 ' + rows.length + ' 条）' }
+      : { ok: false, why: '有 ' + rows.length + ' 条记录但成功的只有 ' + good.length + ' 条' };
+  }
   if (c.kind === 'grep-dir') {
     // 生效证据：不看源码里有没有这个函数，看产物里有没有它跑过的痕迹。
     const dir = path.join(ROOT, c.dir);

@@ -86,8 +86,11 @@ const ok = (m) => { n++; console.log('  ok ' + n + ' · ' + m); };
 // 六、闸门里真有这一步，且排在 syntax 之前
 {
   const s = fs.readFileSync(path.join(import.meta.dirname, '../lib/gate.mjs'), 'utf8');
-  const i1 = s.indexOf("step('truth-authority'");
-  const i2 = s.indexOf("step('syntax'");
+  // 2026-11-30：守卫认的是「这一步被接上了」，不是「用哪个函数接的」。
+  // gate 的步骤现在经 mkStep 包一层（为了测试能按步注入，见 lib/gate.mjs 的 mkStep），
+  // 所以大小写都要认 —— 加 i 而不是写死 mkStep(，将来换包装函数也不会误红。
+  const i1 = s.search(/step\('truth-authority'/i);
+  const i2 = s.search(/step\('syntax'/i);
   assert.ok(i1 > 0, 'gate 必须接上 truth-authority');
   assert.ok(i1 < i2, 'truth-authority 必须排在 syntax 之前');
   ok('闸门接入顺序正确');

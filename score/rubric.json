@@ -1,8 +1,8 @@
 {
   "contract": "mg-rubric/1",
-  "version": 3,
-  "note": "v3（2026-11-29）：v2 跑到 89.1 分，其中判卷侧 100 —— 但 13 条判据里有 10 条只是 grep 源码里有没有这个字符串（写一行注释就能骗过）。v3 做三件事：① 修掉两条假绿（报警日志用 '.' 匹配任何内容；配额用退出码冒充『用满过』）② 加一条必然判 0 的判据：有没有人工复核记录（truth 证词链 byWho 是 external 2 / ai 27 / human 0 —— 我们的判定从来没人复核过，这是真的，就该扣分）③ 判卷侧存在类权重下调。",
-  "updatedAt": "2026-11-29",
+  "version": 6,
+  "note": "v3（2026-11-29）：v2 跑到 89.1 分，其中判卷侧 100 —— 但 13 条判据里有 10 条只是 grep 源码里有没有这个字符串（写一行注释就能骗过）。v3 做三件事：① 修掉两条假绿（报警日志用 '.' 匹配任何内容；配额用退出码冒充『用满过』）② 加一条必然判 0 的判据：有没有人工复核记录（truth 证词链 byWho 是 external 2 / ai 27 / human 0 —— 我们的判定从来没人复核过，这是真的，就该扣分）③ 判卷侧存在类权重下调。 | v4（2026-11-30）：加 6 条测「六条杠杆是否真在工作」—— 交付真跑账本、delivery-proof 进闸门、测试并行、体量闸判红、按任务挑通道、重启合并。每条都尽量用真跑退出码，不只看文件在不在。 | v5（2026-11-30）：加 4 条测「吸收巨人」是否真落地 —— MCP 体积预算（超 6000 字节判红，防工具表慢慢长回去）、仓库地图真进过盲父审提示词（查 .atw/fanout 产物里的 \"repoMap\":{\"chars\"）、增量视野可跑、仓库地图可跑。这 4 条里前两条是会真变红的：MCP 一旦加工具就超线，repoMap 一旦不进提示词就没有痕迹。 | v6（2026-11-30）：加 2 条测「跨文件影响」是否是真判定而不是文档承诺 —— J15 跑 atwo impact 要 exit 0，J15e 查 .atw/proofs.jsonl 里有没有一条真抓到过 BREAKING 的证据（只写代码不验证红路径 = 这条一直红）。",
+  "updatedAt": "2026-11-29T18:00:51.917Z",
   "items": [
     {
       "id": "J1",
@@ -294,6 +294,154 @@
         "min": 1
       },
       "why": "这是整套体系最硬的一处空白：证词链 byWho 是 external 2 / ai 27 / human 0 —— 所有「过了」都是 AI 说过的，没有任何一次由人复核。这条本该判 0，判 0 才是诚实的。"
+    },
+    {
+      "id": "J11",
+      "group": "判卷侧",
+      "weight": 4,
+      "claim": "交付前有一条成功的真跑记录（不是「我说测过了」）",
+      "check": {
+        "kind": "ledger-ok",
+        "path": ".atw/proofs.jsonl",
+        "field": "code",
+        "eq": 0,
+        "min": 1
+      },
+      "why": "这一条是 2026-11-30 加的：一晚 6 个缺陷全是「从没真跑过」。账本里有失败记录不算验过。"
+    },
+    {
+      "id": "J11e",
+      "group": "判卷侧",
+      "weight": 3,
+      "claim": "这条判据在闸门里真的会跑（不是躺在文档里）",
+      "check": {
+        "kind": "grep",
+        "file": "lib/gate.mjs",
+        "pattern": "delivery-proof"
+      },
+      "why": "判据不进闸门 = 自证。加了这一步，gate 会替人问「你测了吗」"
+    },
+    {
+      "id": "G7",
+      "group": "干活侧",
+      "weight": 2,
+      "claim": "测试能并行跑且单条有上限（不是靠 600s 等死）",
+      "check": {
+        "kind": "grep",
+        "file": "test/all.mjs",
+        "pattern": "TEST_PARALLEL"
+      },
+      "why": "串行 20+ 文件撞 600s 上限 → 全量 test/all.mjs 从来没跑完过"
+    },
+    {
+      "id": "G8",
+      "group": "干活侧",
+      "weight": 3,
+      "claim": "会话体量闸真的能判红（当前确有会话超线）",
+      "check": {
+        "kind": "cmd",
+        "cmd": "node tools/session-weight.mjs",
+        "expectExit": 4
+      },
+      "why": "上一个会话 55MB 爆窗直接废掉。这条红了说明「超线确实存在」，绿了才是真干净"
+    },
+    {
+      "id": "G9",
+      "group": "干活侧",
+      "weight": 3,
+      "claim": "挑通道能按任务给建议（不是只按历史重做率）",
+      "check": {
+        "kind": "cmd",
+        "cmd": "node atwo.mjs lane pick \"写个函数算乘法\"",
+        "expectExit": 0,
+        "expectStdout": "按这次的任务挑"
+      },
+      "why": "账本推荐看历史，短任务看延迟 —— 两个答案要能并列出现"
+    },
+    {
+      "id": "G10",
+      "group": "干活侧",
+      "weight": 3,
+      "claim": "插件改动有没有生效，能机械查出来",
+      "check": {
+        "kind": "cmd",
+        "cmd": "node tools/pending-restart.mjs --json",
+        "expectExit": 0
+      },
+      "why": "插件只在启动 apply 一次，改完不重启 = 白改。这条抓的就是这个"
+    },
+    {
+      "id": "J12",
+      "group": "判卷侧",
+      "weight": 5,
+      "claim": "MCP 自我介绍不超过 6000 字节（给 AI 用的成本线）",
+      "check": {
+        "kind": "cmd",
+        "cmd": "node tools/mcp-size.mjs",
+        "expectExit": 0
+      },
+      "why": "全量 41,976 字节 ≈ 13–18K token，客户端挂上先亏半个上下文；core 剖面 3,133 字节"
+    },
+    {
+      "id": "J12e",
+      "group": "判卷侧",
+      "weight": 4,
+      "claim": "仓库地图真进过盲父审的提示词（产物里有痕迹）",
+      "check": {
+        "kind": "grep-dir",
+        "dir": ".atw/fanout",
+        "pattern": "\"repoMap\":\\{\"chars\"",
+        "min": 1
+      },
+      "why": "机制在 ≠ 生效过：只有产物里出现 repoMap chars，才证明读不到仓库的父审真拿到了结构"
+    },
+    {
+      "id": "J13",
+      "group": "判卷侧",
+      "weight": 2,
+      "claim": "增量视野能跑出改动面",
+      "check": {
+        "kind": "cmd",
+        "cmd": "node atwo.mjs scope --max 200",
+        "expectStdout": "改动面"
+      },
+      "why": "只审改动面是 CodeRabbit 的第一性做法；全仓审查会把注意力摊薄到几万行"
+    },
+    {
+      "id": "J14",
+      "group": "判卷侧",
+      "weight": 2,
+      "claim": "仓库地图能扫出结构",
+      "check": {
+        "kind": "cmd",
+        "cmd": "node atwo.mjs map --budget 300",
+        "expectStdout": "仓库地图"
+      },
+      "why": "Aider 的 repo map：补的是「文件在系统里的位置」，不是代码"
+    },
+    {
+      "id": "J15",
+      "group": "判卷侧",
+      "weight": 3,
+      "claim": "跨文件影响能跑并给结论",
+      "check": {
+        "kind": "cmd",
+        "cmd": "node atwo.mjs impact --json",
+        "expectExit": 0
+      },
+      "why": "改完导出名调用方还 import 着 —— 这种事不该靠父审心证"
+    },
+    {
+      "id": "J15e",
+      "group": "判卷侧",
+      "weight": 5,
+      "claim": "跨文件影响真抓到过一次 BREAKING（红路径被验证过）",
+      "check": {
+        "kind": "grep",
+        "file": ".atw/proofs.jsonl",
+        "pattern": "BREAKING"
+      },
+      "why": "只实现不验证红路径 = 和「补票写了两个月没生效」同一类缺陷；这条只认账本里真跑过的证据"
     }
   ],
   "manual": [

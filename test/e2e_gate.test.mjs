@@ -73,8 +73,10 @@ t("环境变量优先于配置文件", () => {
 
 t("源码守卫：gate 里 e2e 是第 10 步，排在 uncommitted 之前", () => {
   const src = fs.readFileSync("lib/gate.mjs", "utf8");
-  const e = src.indexOf("step('e2e'");
-  const u = src.indexOf("step('uncommitted'");
+  // 2026-11-30：步骤现在经 mkStep 包一层（为了测试能按步注入），
+  // 守卫认「这一步被接上且顺序对」，不认「用哪个函数接的」—— 加 i 兼容两种写法。
+  const e = src.search(/step\('e2e'/i);
+  const u = src.search(/step\('uncommitted'/i);
   assert.ok(e > 0, "gate 没接 e2e 步");
   assert.ok(e < u, "e2e 必须是第 10 步（uncommitted 仍收尾）");
   assert.match(src, /import \{ runE2E \} from '\.\/e2e\.mjs';/);
