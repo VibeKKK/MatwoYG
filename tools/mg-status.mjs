@@ -162,6 +162,7 @@ if (rebel.state === 'ok' && rebel.openHoles.length) {
   todo.push(`${rebel.openHoles.length} 条洞开着，闸门不会因此变红（还没接线）→ mg attack probe`);
 }
 if (pipeWarn(pile.fanout)) todo.push(`产物堆积 ${pile.fanout} 批 → 该归档了`);
+if (jobs.unseen > 0) todo.push(`未收 ${jobs.unseen} 条结果没人看 → mg jobs`);
 
 function pipeWarn(n) { return typeof n === 'number' && n > 200; }
 
