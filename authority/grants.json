@@ -1,6 +1,6 @@
 {
   "contract": "atwo-grants/1",
-  "version": 5,
+  "version": 6,
   "owner": "YG",
   "defaults": {
     "partsMax": 8,
@@ -40,7 +40,13 @@
     "decidedBy": "用户拍板 Q4 = 本仓库自己的测试套件（2026-11-29T03:58Z）",
     "why": "先证明『外面的东西能判我们』这件事本身成立，再谈接谁的仓库。自己审自己有自证风险，所以真值用断言而不是用分数，并且判据文件受 truth-authority 闸门保护。"
   },
-  "grants": {},
+  "grants": {
+    "codebuddy": {
+      "partsMax": 1,
+      "allowWrite": true,
+      "until": "2026-12-01"
+    }
+  },
   "laneNotes": {
     "qoder": {
       "addedBy": "YG（2026-11-29 口述「大部分通道没见你用过，我积分一大堆呢」）",
