@@ -174,6 +174,11 @@ if (asJson) {
 const two = (n) => String(n).padStart(2, '0');
 const localStamp = (d = new Date()) =>
   `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+const fmtIso = (s) => {
+  if (!s) return '';
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? '' : localStamp(d);
+};
 // owta 编年史的时间是 `2026-11-28T04-53-47`（连字符当冒号），转成人看的
 const fmtOwta = (s) => String(s).replace('T', ' ').replace(/^(\d{4}-\d\d-\d\d) (\d\d)-(\d\d)-\d\d$/, '$1 $2:$3');
 
@@ -195,7 +200,7 @@ L.push(pad('rebellion', 11) + (rebel.state === 'ok'
   ? `${rebel.ammo} 条弹药 · 当前开着 ${rebel.open} / 顶住 ${rebel.heldNow} · 最近 ${String(rebel.lastAt).replace('T', ' ').slice(0, 16)}`
   : rebel.detail));
 L.push(pad('堆积', 11) + `产物 ${pile.fanout} 批 · 收件箱 ${pile.inbox} · 信箱 ${pile.mailbox}`);
-if (jobs.unseen > 0) L.push(pad('未收', 11) + `${jobs.unseen} 条结果没收 · 最早 ${fmtOwta(jobs.oldestEndedAt)}`);
+if (jobs.unseen > 0) L.push(pad('未收', 11) + `${jobs.unseen} 条结果没收 · 最早 ${fmtIso(jobs.oldestEndedAt)}`);
 if (todo.length) {
   L.push('');
   L.push('该处理的：');

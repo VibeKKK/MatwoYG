@@ -39,11 +39,13 @@ const FROZEN = [
   // 2026-12-01 补登 jobs / job（另一个会话加的后台任务查看：列任务、查单个任务）。
   // 不是我这批改的，但这条守卫的规矩是「谁加谁登记」—— 没登就红，正好证明它在拦人。
   'jobs', 'job',
+  // 2026-12-01 补登 regress（从 git 历史造判官）：不是新玩法，是把「这条测试到底盯没盯住那个 bug」
+  // 变成三条机器判据（坏红 / 好绿 / 反变异再红）。它写盘（两棵临时 worktree），所以 cost 是 io。
   'army', 'ask', 'attest', 'batch', 'blind', 'board', 'check', 'cost', 'diff', 'doctor', 'done',
   // decide 与 offer 是 2026-11-25 加的：前者是决策层落盘，后者是任务投递入口。
   // 这张表冻结的是「动词集合」，加动词就必须在这里留一行 —— 它红了才是它在工作。
   'decide', 'dev', 'drain', 'edit', 'fanout', 'grant', 'truth', 'brief', 'inbox', 'gate', 'go', 'health', 'hooks', 'judge', 'landed', 'mode', 'models', 'offer',
-  'new', 'patch', 'pitfall', 'pool', 'queue', 'raw', 'reconcile', 'redloop', 'review', 'score', 'selfcheck',
+  'regress', 'new', 'patch', 'pitfall', 'pool', 'queue', 'raw', 'reconcile', 'vow', 'redloop', 'review', 'score', 'selfcheck',
   'should', 'signin', 'realbatch', 'dispatch', 'snapshot', 'spot', 'stage', 'state', 'stop', 'tail', 'tourney', 'triage', 'try',
 ];
 

@@ -61,8 +61,10 @@ import { makeBlindVerb } from './lib/blind-objective.mjs';
 import { lanesSnapshot, renderLanes } from './lib/lanesnap.mjs';
 import * as REP from './lib/reputation.mjs';
 import { makeBoardVerb } from './lib/board-cli.mjs';
+import { makeRegressVerb } from './lib/regress-cli.mjs';
 import { readHealthFromLog, renderHealth, laneFailureKinds, readEntriesFromLog } from './lib/lane-health.mjs';
 import { reconcile, formatReconcile } from './lib/reconcile.mjs';
+import { parseWish, formatWish } from './lib/vow.mjs';
 import { makeTailVerb, makeStopVerb } from './lib/runs-cli.mjs';
 import { collectSelfcheck, renderSelfcheck } from './lib/selfcheck.mjs';
 import { graphAge, renderGraphAge } from './lib/graph-age.mjs';
@@ -1303,6 +1305,17 @@ function readJsonlSafe(p) {
   } catch { return []; }
 }
 
+function cmdVow(args = [], RESULT = {}) {
+  const rest = args.filter((a) => a !== '--json');
+  const text = rest.join(' ').trim();
+  if (!text) return EXIT.usage;
+  const r = parseWish(text);
+  if (args.includes('--json')) process.stdout.write(JSON.stringify(r, null, 2) + String.fromCharCode(10));
+  else console.log(formatWish(r));
+  RESULT.data = { vow: r };
+  return r.ok === false ? EXIT.usage : EXIT.ok;
+}
+
 function cmdReconcile(args = []) {
   const i = args.indexOf('--sample');
   const sample = i >= 0 && Number(args[i + 1]) > 0 ? Number(args[i + 1]) : 8;
@@ -2084,7 +2097,7 @@ async function cmdJob(args = [], R = RESULT) {
       '  只读 meta 与日志尾，不起进程、不改任何东西。',
     ].join(String.fromCharCode(10)), EXIT.usage);
   }
-  const r = readJob(HERE, id, { tail: Number(tailRaw) || 20 });
+  const r = readJob(HERE, id, { tail: Number(tailRaw) || 20, markSeen: true });
   R.data = r;
   if (!r.found) {
     if (JSON_MODE) return EXIT.precondition;
@@ -2101,6 +2114,7 @@ async function cmdJob(args = [], R = RESULT) {
   const fmtDur = (ms) => (ms == null ? '-' : ms < 1000 ? ms + 'ms' : ms < 60000 ? (ms / 1000).toFixed(1) + 's' : Math.floor(ms / 60000) + 'm' + Math.round((ms % 60000) / 1000) + 's');
   console.log('任务：' + r.jobId + '（' + (r.verb || '?') + '）');
   console.log('状态：' + (r.state === 'running' ? '还在跑（meta 还没写 endedAt）' : r.state === 'done' ? '跑完了，成功' : '跑完了，失败'));
+  if (r.seenBefore === false && r.seen === true) console.log('（这次看过，已标记为已收）');
   console.log('退出码：' + (r.code == null ? '还没出来' : r.code) + ' · 用时：' + fmtDur(r.durationMs));
   console.log('开始：' + localStamp(r.startedAt) + ' · 结束：' + (r.endedAt ? localStamp(r.endedAt) : '没结束'));
   if (r.error) console.log('错误：' + r.error);
@@ -2180,6 +2194,7 @@ function cmdModels(args = []) {
 }
 
 const cmdBoard = makeBoardVerb({ cwd: HERE, EXIT });
+const cmdRegress = makeRegressVerb({ cwd: HERE, EXIT });
 // selfcheck：一条命令答「它现在能不能干活」。五项真读盘，只数测试文件不跑测试。
 const cmdSelfcheck = (args = [], RESULT = { data: {} }) => {
   const s = collectSelfcheck(HERE);
@@ -2979,7 +2994,7 @@ async function cmdDod(args = [], R = RESULT) {
   return r.ok ? EXIT.ok : EXIT.accept;
 }
 
-const table = { proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, reconcile: cmdReconcile, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
+const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, reconcile: cmdReconcile, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {
