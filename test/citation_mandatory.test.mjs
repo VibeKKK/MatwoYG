@@ -13,11 +13,13 @@ let n = 0;
 const ok = (m) => { n++; console.log('  ok ' + n + ' · ' + m); };
 const SRC = path.resolve(import.meta.dirname, '..');
 
-// 一、子会话契约：必须写出「硬要求：引用」与「路径:行号」这两件事
+// 一、子会话契约：必须写出「硬要求：引用」与「路径 + 冒号 + 行号」的形状
 {
   const p = buildChildPrompt('说清 lib/gate.mjs 负责什么', 0, 1, null, undefined);
   assert.match(p, /硬要求：引用/, '提示词里必须有硬要求段');
-  assert.match(p, /路径:行号/, '必须点名「路径:行号」这种形状');
+  // 2026-12-01 改：不再要求字面「路径:行号」—— 那串字可被 8B 原样照抄进答案，
+  // test/inline_files.test.mjs 明文禁止它出现。改成要求「格式示范 + 说清形状」。
+  assert.match(p, /冒号 \+ 行号|your-file\.mjs:\d+/, '必须给出「路径 + 冒号 + 行号」的形状示范');
   assert.match(p, /连父审都到不了|判重做/, '必须说清没有行号的后果');
   assert.match(p, /不要伪造引用/, '必须给「拿不到行号」的出路，否则只会换来编行号');
   ok('产物契约里写了硬要求，且留了「拿不到就说不确定」的出路');

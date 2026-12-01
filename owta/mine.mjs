@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {
   MINE_CONTRACT, shouldMine, summarizeMined, formatMineReport,
@@ -51,6 +52,13 @@ const unitsFrom = flag('units-from', '');
 const jobs = Math.max(1, Number(flag('jobs', 1)) || 1);
 // 内部用：子进程把 rows 写到这里，父进程合并（人不该手填）。
 const rowsOut = flag('rows-out', '');
+// 日志用：说明路由结果（不参与判断，判断在 rankOf 里）
+function seamRankNote(list, rankOf) {
+  const bad = list.filter((x) => rankOf(x) >= 2).map((x) => String(x.id));
+  const good = list.filter((x) => rankOf(x) === 0).map((x) => String(x.id));
+  return { bad, good };
+}
+
 const noAssayCache = has('no-assay-cache');
 const noAssayCacheAny = has('assay-cache-any');
 // 夜班一键（2026-11-25）：不给名单时自己去仓库里挑 —— 让「跑哪些矿」不再由人拍。
@@ -60,12 +68,41 @@ if (autoN > 0 && !units.length) {
   let seams = [];
   try { const i = s.out.indexOf('{'); seams = i >= 0 ? (JSON.parse(s.out.slice(i)).seams || []) : []; } catch { seams = []; }
   // 只挑「有测试、用例够多」的单元；少的挖了也判不出差别（这道筛子和 assay 的门互补）。
-  const picked = seams.filter((x) => x && x.id && Number(x.cases) >= minCases);
+  // cases === null 表示「扫描阶段没验」（SEAM_VERIFY 关）：这种不要当 0 丢掉，
+  // 它只是还不知道，交给 assay 去判 —— 否则默认配置下 --auto 会挑不到任何矿。
+  // 按矿难度路由（2026-11-30）：名额有限，别把名额花在「已知不自足」的题上。
+  // 依据是上一次 assay 留在 quarry/work/<id>/.assay-cache.json 里的成绩：
+  //   impl<1 → 题目与判官对不上（模型只能猜），shell>=1 → 没梯度（进化白花钱）。
+  // 两者都是「已知无梯度（排到队尾」，直接排到最后；没有历史成绩的排中间（未知）；有梯度的排最前。
+  const historyOf = (id) => {
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(ROOT, "quarry", "work", id, ".assay-cache.json"), "utf8"));
+      const a = (j && j.assay) || null;
+      if (!a) return null;
+      return { ok: a.ok === true, impl: Number(a.implScore), shell: Number(a.shellScore), cases: Number(a.cases) };
+    } catch { return null; }
+  };
+  const rankOf = (x) => {
+    const h = historyOf(String(x.id));
+    if (!h) return 1;                        // 未知：可试，但排在已知有梯度之后
+    if (h.ok === false) return 2;            // 已知判官不可信（assay 没过）：别浪费名额
+    if (Number.isFinite(h.shell) && h.shell >= 1) return 2;   // 空壳满分 → 没梯度
+    if (Number.isFinite(h.impl) && h.impl < 1) return 2;      // 现实现不满分 → 题目对不上
+    return 0;                                // 已知有梯度：优先
+  };
+  const picked = seams
+    .filter((x) => x && x.id && (x.cases == null || Number(x.cases) >= minCases))
+    .map((x) => ({ x, r: rankOf(x) }))
+    .sort((a, b) => (a.r - b.r) || String(a.x.id).localeCompare(String(b.x.id)))
+    .map((o) => o.x);
+  const skippedKnown = seamRankNote(picked, rankOf);
   for (const x of picked.slice(0, autoN)) units.push(String(x.id));
   if (!units.length) {
     log('! 仓库里没挑出可挖的单元（seam 找到 ' + seams.length + ' 个，用例 ≥' + minCases + ' 的 0 个）');
   } else {
     log('自动挑了 ' + units.length + ' 座矿（seam 共 ' + seams.length + ' 个）：' + units.join(', '));
+    if (skippedKnown && skippedKnown.good.length) log('  · 已知有梯度 ' + skippedKnown.good.length + ' 座：' + skippedKnown.good.slice(0, 6).join(', '));
+    if (skippedKnown && skippedKnown.bad.length) log('  · 已知无梯度（排到队尾 ' + skippedKnown.bad.length + ' 座（历史 assay 显示不自足/无梯度），已排到最后');
   }
 }
 if (unitsFrom) {
@@ -113,7 +150,10 @@ if (jobs > 1 && !dryRun && !rowsOut && units.length > 1) {
     const kids = groups.map((g, i) => {
       const rowsFile = path.join(os.tmpdir(), 'mine-rows-' + process.pid + '-' + i + '.json');
       const arena = path.join(os.tmpdir(), 'owta-arena-' + process.pid + '-' + i);
-      const args = [process.argv[1], '--units', g.join(','), '--repo', repo,
+      // 子进程 cwd=ROOT，父进程的 repo 可能是相对路径（'.'/'..'）→ 到子进程里解析成别的地方，
+      // assay 于是 0/11 秒退、evolve 拿 0 例跑出 0 token（2026-11-30 实测）。这里先钉成绝对路径。
+      const absRepo = path.resolve(repo);
+      const args = [process.argv[1], '--units', g.join(','), '--repo', absRepo,
         '--gens', String(gens), '--pop', String(pop), '--lane', lane,
         '--out', outDir, '--min-cases', String(minCases),
         '--jobs', '1', '--rows-out', rowsFile];
@@ -129,8 +169,12 @@ if (jobs > 1 && !dryRun && !rowsOut && units.length > 1) {
       });
       let out = '';
       let err = '';
-      p.stdout.on('data', (d) => { out += d; });
-      p.stderr.on('data', (d) => { err += d; });
+      // 并行时子进程的 stdout 原先只进内存、从不落地，于是「哪一路慢/命没命中缓存」
+      // 全部不可见，只能靠猜（2026-11-30 因此连续两轮把原因指错）。
+      let logFd = null;
+      try { logFd = fs.openSync(k.rowsFile + '.log', 'w'); } catch { /* 写不了就只留内存 */ }
+      p.stdout.on('data', (d) => { out += d; if (logFd !== null) fs.writeSync(logFd, d); });
+      p.stderr.on('data', (d) => { err += d; if (logFd !== null) fs.writeSync(logFd, d); });
       p.on('close', (code) => resolve({ ...k, code: Number(code), out, err }));
     }));
     const done = await Promise.all(settled);
@@ -145,6 +189,10 @@ if (jobs > 1 && !dryRun && !rowsOut && units.length > 1) {
         } catch { log('! 第 ' + r.i + ' 路的 rows 读不出来，跳过'); }
         try { fs.rmSync(r.rowsFile, { force: true }); } catch { /* 临时文件，删不掉不算错 */ }
       }
+      // 每路一行摘要：命中/未命中缓存、产出、耗时。没这行就没法判断慢在哪。
+      const hit = /复用缓存/.test(r.out);
+      const units = (r.out.match(/^s*[+·]s+(S+)/gm) || []).map((x) => x.trim().split(/s+/)[1]);
+      log('  #' + r.i + ' ' + (units.join(',') || '?') + ' · ' + (hit ? '缓存命中' : '缓存未命中') + ' · 日志 ' + path.basename(r.rowsFile) + '.log');
       if (r.code !== 0 && r.code !== 1) {
         const tail = (r.err || r.out).trim().split(NL).slice(-2).join(' / ');
         log('! 第 ' + r.i + ' 路退出码 ' + r.code + (tail ? '：' + tail : ''));
@@ -188,6 +236,37 @@ for (const id of (fanned ? [] : units)) {
   // 这一步是整条流水线里最贵的（本地跑实现与空壳两遍真实测试，约 100–140s/座），
   // 而它的答案对「同一个 commit + 同一个单元」是常量。所以按 <repo 的 HEAD sha, id> 缓存：
   // 代码没动就直接复用，动了自然失效。--no-assay-cache 可强制重算。
+  // 缓存键 = 「这道题 + 它的判官 + 被测单元」的内容哈希。
+  // 旧版用 git rev + dirty/clean，是单元级问题错用了全局信号：工作区里只要有一处
+  // 跟这座矿无关的未提交改动，缓存就整个失效，每座矿白跑 515s 全量 assay。
+  // 内容哈希能同时满足两件事：改无关文件仍命中；改到单元或判官必失效。
+  const contentKey = (() => {
+    const h = crypto.createHash('sha256');
+    const walk = (dir, rel) => {
+      let ents = [];
+      try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      ents.sort((a, b) => (a.name < b.name ? -1 : 1));
+      for (const e of ents) {
+        const abs = path.join(dir, e.name);
+        const r = rel ? rel + '/' + e.name : e.name;
+        if (e.isDirectory()) { if (['node_modules','.git','agents','memory','.arena','out','work'].includes(e.name)) continue; walk(abs, r); continue; }
+        if (e.name === '.assay-cache.json') continue;
+        // demand.json 里带生成时间，每跑一次都变 → 进键会让缓存永不命中；题面本体看 cases.mjs 就够
+        if (!rel && e.name === 'demand.json') continue;
+        if (e.name.endsWith('.log')) continue;
+        // lib/<id>.mjs 是 evolve 每轮写回的产物，不是题面：把它算进键会让缓存永远不命中（2026-11-30 实测）
+        if (rel === 'lib' && e.name === id + '.mjs') continue;
+        try { h.update(r).update('\0').update(fs.readFileSync(abs)).update('\0'); } catch { /* 读不到就不参与 */ }
+      }
+    };
+    // 仓库身份也要进键：同一座矿在别的仓库里算出的分数不能复用（今天就被这条坑过：
+    // 子进程曾用错 repo，把 0/11 的假分写进缓存，随后父进程命中假分）。
+    h.update('repo ').update(path.resolve(repo)).update(' ');
+    walk(workDir, '');
+    // 被测单元本体也算进去：改了实现却没改题面时，旧分数同样不可信。
+    try { h.update('unit\0').update(fs.readFileSync(path.join(repo, unit), 'x')); } catch { /* 单元可能已不在 */ }
+    return h.digest('hex');
+  })();
   const assayCachePath = path.join(workDir, '.assay-cache.json');
   const revOut = runCmd('git', ['-C', repo, 'rev-parse', 'HEAD'], ROOT, 30000);
   const rev = revOut.code === 0 ? String(revOut.out || '').trim() : '';
@@ -196,13 +275,15 @@ for (const id of (fanned ? [] : units)) {
   // 明知道自己在干什么时可以 --assay-cache-any 忽略脏标记。
   const dirtyOut = runCmd('git', ['-C', repo, 'status', '--porcelain'], ROOT, 60000);
   const treeDirty = dirtyOut.code === 0 && String(dirtyOut.out || '').trim() !== '';
-  const cacheKey = rev ? rev + ':' + (noAssayCacheAny ? 'any' : (treeDirty ? 'dirty' : 'clean')) + ':' + id : '';
+  const cacheKey = contentKey + ':' + id;
+  if (process.env.DEBUG_KEY) console.log('[key] '+id+' '+cacheKey.slice(0,12));
   let assay = null;
   let assayFrom = 'run';
-  if (!noAssayCache && !(treeDirty && !noAssayCacheAny) && cacheKey) {
+  if (!noAssayCache && cacheKey) {
     try {
       const c = JSON.parse(fs.readFileSync(assayCachePath, 'utf8'));
       if (c && c.key === cacheKey && c.assay) { assay = c.assay; assayFrom = 'cache'; }
+      else if (process.env.DEBUG_KEY) console.log('[miss] '+id+' have='+String(c&&c.key).slice(0,12)+' want='+cacheKey.slice(0,12));
     } catch { /* 没缓存或坏了，就照常重算 */ }
   }
   if (assayFrom === 'cache') {
@@ -213,7 +294,7 @@ for (const id of (fanned ? [] : units)) {
       const jsonStart = a.out.indexOf('{');
       assay = jsonStart >= 0 ? JSON.parse(a.out.slice(jsonStart)) : null;
     } catch { assay = null; }
-    if (assay && cacheKey && !(treeDirty && !noAssayCacheAny)) {
+    if (assay && cacheKey) {
       try { fs.writeFileSync(assayCachePath, JSON.stringify({ key: cacheKey, at: new Date().toISOString(), assay })); } catch { /* 缓存写不进去不影响结果 */ }
     }
   }
