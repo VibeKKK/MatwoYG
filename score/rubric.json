@@ -504,7 +504,7 @@
         "kind": "file",
         "path": ".atw/regress/board.json"
       },
-      "note": "批量判的看板真的落过盘（不是只写在文档里）"
+      "claim": "批量判的看板真的落过盘（不是只写在文档里）"
     },
     {
       "id": "J19e",
@@ -512,10 +512,10 @@
       "weight": 3,
       "check": {
         "kind": "grep",
-        "path": ".atw/regress/board.json",
+        "file": ".atw/regress/board.json",
         "pattern": "\"verified\""
       },
-      "note": "看板里出现 verified 字段 —— 说明至少真判过一轮"
+      "claim": "看板里出现 verified 字段 —— 说明至少真判过一轮"
     },
     {
       "id": "J20",
@@ -525,7 +525,7 @@
         "kind": "file",
         "path": ".atw/judge-agree.jsonl"
       },
-      "note": "判官对照真跑过（一致/打架有账）"
+      "claim": "判官对照真跑过（一致/打架有账）"
     },
     {
       "id": "J21",
@@ -537,7 +537,7 @@
         "expectExit": 0,
         "timeoutMs": 180000
       },
-      "note": "mine + draft 的机械测试（合成仓库真起 git）"
+      "claim": "mine + draft 的机械测试（合成仓库真起 git）"
     },
     {
       "id": "J22",
@@ -549,7 +549,7 @@
         "expectExit": 0,
         "timeoutMs": 60000
       },
-      "note": "判官对照的解析与账本合并测试"
+      "claim": "判官对照的解析与账本合并测试"
     }
   ],
   "manual": [
