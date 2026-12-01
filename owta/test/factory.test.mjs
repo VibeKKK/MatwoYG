@@ -43,12 +43,17 @@ test('产物不存在：skipped 并说清哪个文件', () => {
   assert.match(r.why, /不存在/);
 });
 
-test('好文件出厂检验过（真调 atwo check）', () => {
+test('好文件出厂检验过（真调 atwo check --json）', () => {
   const r = factoryCheck(OWTA, 'lib/metrics.mjs');
   assert.equal(r.skipped, false, '这台机器上应该能真跑，实际跳过原因：' + r.why);
   assert.equal(r.ok, true, 'metrics.mjs 应该过，实际：' + r.why);
-  assert.equal(r.layers.shape, '过');
-  assert.equal(r.layers.syntax, '过');
+  // 2026-11-30 改：出厂检验读的是 matwoyg-check JSON 契约，不是人类文案。
+  // 原来这里断言 layers.shape / layers.syntax（三层文本的标签），而 atwo check 的输出
+  // 早就变成「✓ 文件 · 过」一行 —— 于是每一件产物都拿 why「退出码 0 但没读到三层结论」，
+  // 实测 4 件送检 0 件通过，连 `return n * (n + 1) / 2` 这种标准答案都被判死。
+  assert.equal(r.layers.contract, 'matwoyg-check/1');
+  assert.equal(r.layers.verdict, '过');
+  assert.equal(r.layers.gaps, 0);
 });
 
 test('坏文件判不过：语法错必须拦住', () => {

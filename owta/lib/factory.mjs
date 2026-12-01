@@ -58,7 +58,12 @@ export function factoryCheck(root, file, opts) {
   const abs = path.resolve(root, file);
   if (!fs.existsSync(abs)) return { ok: false, skipped: true, why: '产物文件不存在：' + file, layers: null };
   const t0 = Date.now();
-  const r = spawnSync(process.execPath, [atwo, 'check', abs], {
+  // 2026-11-30 改：读 JSON 契约（matwoyg-check/1），不再抠人类文案。
+  // 原实现按「形状 / 语法 / 判定」三条中文标签解析，而 atwo check 的实际输出早已变成
+  // 「✓ 文件 · 过」一行 —— 于是每一件产物都拿到 why「退出码 0 但没读到三层结论」，
+  // 实测 4 件送检 0 件通过，其中包含 `return n * (n + 1) / 2` 这种标准答案。
+  // 合同在 JSON 里，人类文案不是合同。
+  const r = spawnSync(process.execPath, [atwo, 'check', abs, '--json'], {
     cwd: path.dirname(atwo),
     encoding: 'utf8',
     timeout: o.timeout || CHECK_TIMEOUT,
@@ -66,15 +71,36 @@ export function factoryCheck(root, file, opts) {
   });
   const ms = Date.now() - t0;
   const out = String(r.stdout || '') + String(r.stderr || '');
-  const layers = parseCheckText(out);
-  if (r.signal) return { ok: false, skipped: false, exit: null, timedOut: true, ms, layers, why: '出厂检验超时被杀（' + r.signal + '）', raw: out.slice(0, 400) };
-  if (r.error) return { ok: false, skipped: false, exit: null, ms, layers, why: '跑不起 atwo check：' + r.error.message, raw: out.slice(0, 400) };
+  if (r.signal) return { ok: false, skipped: false, exit: null, timedOut: true, ms, layers: null, why: '出厂检验超时被杀（' + r.signal + '）', raw: out.slice(0, 400) };
+  if (r.error) return { ok: false, skipped: false, exit: null, ms, layers: null, why: '跑不起 atwo check：' + r.error.message, raw: out.slice(0, 400) };
   const exit = r.status;
+  // 结构化优先；老 atwo 没有 --json 时退回文本三层（向后兼容：
+  // 不因为 atwo 升级就把 owta 弄瞎，也不因为 owta 升级就把老 atwo 判死）。
+  let chk = null;
+  try {
+    const j = JSON.parse(String(r.stdout || '').trim());
+    chk = j && j.data && j.data.check ? j.data.check : null;
+  } catch { chk = null; }
+  if (chk) {
+    const gaps = Array.isArray(chk.gaps) ? chk.gaps : [];
+    const ok = chk.ok === true && String(chk.verdict || '') === '过' && gaps.length === 0 && exit === 0;
+    const ret = {
+      ok, skipped: false, exit, ms, raw: out.slice(0, 400),
+      layers: { verdict: chk.verdict || null, gaps: gaps.length, checks: chk.checks == null ? null : chk.checks, contract: chk.contract || null },
+    };
+    if (!ok) {
+      ret.why = '出厂检验不过：判定 ' + (chk.verdict || '?')
+        + (gaps.length ? ' · 缺口 ' + gaps.slice(0, 3).join(' / ') : '')
+        + (exit !== 0 ? ' · 退出码 ' + exit : '');
+    }
+    return ret;
+  }
+  // 后备：老格式文本。抠不到就以「没看见」为准，不替它下结论。
+  const layers = parseCheckText(out);
   const allPass = layers.shape === '过' && layers.syntax === '过' && layers.verdict === '通过';
   if (exit === 0 && allPass) return { ok: true, skipped: false, exit, ms, layers };
   if (exit === 0 && !allPass) {
-    // atwo 说过了，但我们没抠到三层 —— 以「没看见」为准，不替它下结论。
-    return { ok: false, skipped: false, exit, ms, layers, why: '退出码 0 但没读到三层结论（输出形状变了？）', raw: out.slice(0, 400) };
+    return { ok: false, skipped: false, exit, ms, layers, why: '退出码 0 但读不懂输出（既不是 matwoyg-check JSON，也不是三层文本）', raw: out.slice(0, 400) };
   }
   return { ok: false, skipped: false, exit, ms, layers, why: '出厂检验不过：形状 ' + (layers.shape || '?') + ' / 语法 ' + (layers.syntax || '?') + ' / 判定 ' + (layers.verdict || '?'), raw: out.slice(0, 400) };
 }
@@ -96,6 +122,14 @@ export function factoryAll(root, files, opts) {
 export function formatFactory(r) {
   if (!r) return '（没有出厂检验结果）';
   if (r.skipped) return '出厂检验：没做 —— ' + (r.why || '没有 atwo');
-  if (r.ok) return '出厂检验：过（形状 ' + r.layers.shape + ' · 语法 ' + r.layers.syntax + ' · 判定 ' + r.layers.verdict + '，' + r.ms + 'ms）';
+  const L = r.layers || {};
+  if (r.ok) {
+    // 两种契约都认：新的 JSON 契约（contract/verdict/gaps/checks）与老的三层文本（shape/syntax/verdict）。
+    // 只认一种就等于「atwo 升个版，出厂报告变成 形状 undefined · 语法 undefined」。
+    const body = L.contract
+      ? ('判定 ' + L.verdict + ' · 缺口 ' + L.gaps + ' · 检项 ' + (L.checks == null ? '?' : L.checks))
+      : ('形状 ' + L.shape + ' · 语法 ' + L.syntax + ' · 判定 ' + L.verdict);
+    return '出厂检验：过（' + body + '，' + r.ms + 'ms）';
+  }
   return '出厂检验：不过 —— ' + (r.why || '未知');
 }

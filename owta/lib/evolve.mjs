@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { archiveArtifact, writeChronicle } from './chronicle.mjs';
 import * as COST from './cost.mjs';
 import * as EXP from './expbank.mjs';
@@ -123,8 +123,174 @@ export function scoreOfRaw(root, demand, text, tag) {
   return { score: Math.round((passed / total) * 1000) / 1000, passed, total, file, cmd, detail: j.detail || null, failNames };
 }
 
+// ── 并发判分（2026-12-01）────────────────────────────────────────────────
+// judge 是独立子进程：串行跑 4 个个体，墙钟就是 4 份耗时相加，中间 CPU 全在等。
+// scoreOfAsync 是 scoreOf 的异步孪生：超时、shell、cwd、输出解析逐项照抄 scoreOfRaw，
+// 返回形状一个字段都不许多也一个都不许少 —— 主循环按字段写回 ind.score / failNames，
+// 少一个字段不会报错，只会安静地写成 undefined（这比抛错难查得多）。
+export function scoreOfAsync(root, demand, text, tag) {
+  const key = cacheKey(demand, text);
+  const hit = demand.__noCache ? null : cacheGet(root, key);
+  if (hit) return Promise.resolve({ ...hit, failNames: Array.isArray(hit.failNames) ? hit.failNames : [], cached: true, file: hit.file });
+
+  // 产物目录必须绝对：cwd 会被切成 demand 目录，相对路径会叠成 owta/demo/owta/demo
+  const base = path.resolve(demand.__dir || root);
+  const dir = path.join(base, '.arena', 'run-' + (tag || String(Date.now())));
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, demand.judge.file || 'artifact.mjs');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, String(text == null ? '' : text), 'utf8');
+  // 路径里有空格（D:\ai project\...），不加引号会被 shell 切成两半
+  const cmd = String(demand.judge.cmd).replace(/\{file\}/g, '"' + file + '"').replace(/\{dir\}/g, '"' + dir + '"');
+
+  return new Promise((resolve) => {
+    let out = '';
+    let settled = false;
+    let drain = null;
+    let spawnErr = null;
+    let killedBy = null;
+
+    // 落定：判分结果只有三种形状，全部与 scoreOfRaw 逐字一致（含失败给的东西）
+    const finish = (signal) => {
+      if (settled) return;
+      settled = true;
+      if (drain) { clearTimeout(drain); drain = null; }
+      if (signal || (spawnErr && /ETIMEDOUT|timed out/i.test(String(spawnErr.message || '')))) {
+        resolve({ score: 0, passed: 0, total: demand.judge.cases || 1, file, cmd, error: 'judge 超时被杀（' + (signal || 'timeout') + '）：产物没在预算内算完，按 0 分算' });
+        return;
+      }
+      let j = null;
+      const outLines = out.split(String.fromCharCode(10));
+      for (let i = outLines.length - 1; i >= 0; i--) {
+        const line = outLines[i].trim();
+        if (!line.startsWith('{') || line.indexOf('"passed"') < 0) continue;
+        try {
+          const cand = JSON.parse(line);
+          if (cand && typeof cand.passed !== 'undefined') { j = cand; break; }
+        } catch {}
+      }
+      if (!j) {
+        resolve({ score: 0, passed: 0, total: demand.judge.cases || 1, file, cmd, error: 'judge 没有给出 {"passed","total"}：' + out.slice(-200) });
+        return;
+      }
+      const total = Number(j.total) || 1;
+      const passed = Number(j.passed) || 0;
+      const failNames = Array.isArray(j.fail) ? j.fail.map(String).slice(0, 12) : [];
+      resolve({ score: Math.round((passed / total) * 1000) / 1000, passed, total, file, cmd, detail: j.detail || null, failNames });
+    };
+
+    // Windows 上 shell:true 超时只杀 cmd.exe，孙进程还攥着继承来的管道句柄 ——
+    // 'close' 可能永远不来（实测 400ms 超时后 60s 不触发，Promise 直接挂死）。
+    // 所以以 'exit' 为准，再给一小段抽水时间把迟到的 stdout 收进来；'close' 先到就立即落定。
+    const settleAfterExit = () => {
+      if (settled || drain) return;
+      drain = setTimeout(() => { drain = null; finish(killedBy); }, EXIT_DRAIN_MS);
+      if (drain.unref) drain.unref();
+    };
+
+    let child = null;
+    try {
+      child = spawn(cmd, { shell: true, cwd: demand.__dir || dir, timeout: demand.judge.timeoutMs || 60000, killSignal: 'SIGTERM' });
+    } catch (e) {
+      spawnErr = e;
+      finish(null);
+      return;
+    }
+    if (child.stdout) child.stdout.on('data', (b) => { out += String(b); });
+    if (child.stderr) child.stderr.on('data', (b) => { out += String(b); });
+    child.on('error', (e) => {
+      spawnErr = e;
+      // 起不来的进程不会有 exit/close（比如 cwd 不存在）：立刻按「没给出 JSON」收尾
+      if (!child.pid) finish(null); else settleAfterExit();
+    });
+    child.on('exit', (code, signal) => { killedBy = signal || null; settleAfterExit(); });
+    child.on('close', (code, signal) => { killedBy = signal || null; finish(signal || null); });
+  });
+}
+
+// 'exit' 之后等多久再落定：只用来收尾管道里最后几个字节，不是给 judge 续命。
+const EXIT_DRAIN_MS = 120;
+
+// 判分池上限：judge 自己还要起 node，路数再高就是几个进程抢同一批核心，单个体反而更慢。
+export const SCORE_CONCURRENCY = 4;
+
+/**
+ * 全族并发判分。返回数组与 list 一一对应 —— 顺序就是传进来的顺序，
+ * 调用方按原序写回，绝不会把 A 的分数记到 B 头上。
+ * 池子只有限流作用，不引任何第三方库。
+ */
+export async function scoreAll(root, demand, list, tagOf, limit) {
+  const out = new Array(list.length);
+  const width = Math.max(1, Math.min(Number(limit) || SCORE_CONCURRENCY, list.length));
+  let cursor = 0;
+  const lane = async () => {
+    for (;;) {
+      const i = cursor;
+      cursor += 1;
+      if (i >= list.length) return;
+      out[i] = await scoreOfAsync(root, demand, list[i].text, tagOf(list[i], i));
+    }
+  };
+  const lanes = [];
+  for (let k = 0; k < width; k += 1) lanes.push(lane());
+  await Promise.all(lanes);
+  return out;
+}
+
+// 2026-11-30：子代性情必须抖，不许原样继承。
+// 原来 `genes: parent.genes` 一路照抄，pop 个孩子拿到的是**同一副眼睛**看同一个问题；
+// 全族 0 分时更糟 —— 回魂路径只留 1 个父代，所有孩子连父代都同一个人。
+// 实测分化长期 0.174（<0.4 就是塌缩），一代满分之后就再也走不出别的路。
+// 抖动必须可复算：种子是「父代 id | 第几个孩子」，同输入同输出，不引随机源。
+const GENE_KEYS = ['aggression', 'caution', 'curiosity', 'loyalty', 'greed', 'patience'];
+export function driftGenes(genes, salt, i, amount) {
+  if (!genes || typeof genes !== 'object') return genes;
+  const a = Number.isFinite(amount) ? amount : 0.12;
+  const h = crypto.createHash('sha256').update(String(salt == null ? '' : salt) + '|' + String(i)).digest();
+  const out = {};
+  for (let k = 0; k < GENE_KEYS.length; k += 1) {
+    const key = GENE_KEYS[k];
+    const base = Number(genes[key]);
+    if (!Number.isFinite(base)) { out[key] = genes[key]; continue; }
+    const jitter = ((h[k * 2] / 255) * 2 - 1) * a;
+    // 夹在 0..1 之间：性情是概率不是标量，越界会让 land 的攻击力公式算出负值。
+    out[key] = Math.round(Math.max(0, Math.min(1, base + jitter)) * 1000) / 1000;
+  }
+  return out;
+}
+
+// 性情要翻成动作，不然模型看见「aggression=0.8」只会演一个莽夫。
+// 取最高的两项生效：六个数字同时下指令等于没下指令（互相打架时模型挑最省力的那条）。
+const GENE_ORDERS = {
+  aggression: '别修修补补：该推翻的部分直接重写，宁可大改一次也不要在坏结构上打补丁。',
+  caution: '只改最小的一处；改完先在脑子里过一遍，会不会弄坏已经通过的那些用例。',
+  curiosity: '换一条父代完全没走过的思路，哪怕它看起来更笨 —— 照抄父代的方案等于这一代白活。',
+  loyalty: '尽量保住父代的结构和已经对的部分，只补它缺的那块。',
+  greed: '一次多改几处、追求一步到位，别怕改动面大。',
+  patience: '盯住最难的那一条失败用例把它啃下来，其它的先不动。',
+};
+export function geneOrders(genes) {
+  if (!genes || typeof genes !== 'object') return [];
+  return GENE_KEYS
+    .map((k) => ({ k, v: Number(genes[k]) }))
+    .filter((x) => Number.isFinite(x.v))
+    .sort((a, b) => b.v - a.v)
+    .slice(0, 2)
+    .map((x) => ({ key: x.k, order: GENE_ORDERS[x.k] }));
+}
+
+// 性格决定「怎么下手」，角度决定「从哪下手」。两件事正交，都要给。
+// 只给性情时实测文本分化只有 0.14~0.25（阈值 0.4），因为两个孩子的 prompt 差异只是
+// 两句语气不同 —— 模型照旧写同一个方案。角度是结构性的：它换的是搜索空间里的位置。
+export const ANGLES = [
+  '照着「上次挂掉的用例」逐条修，一条一条来，不碰没挂的部分。',
+  '先不看父代：按需求自己从零想一遍这东西该长什么样，再决定是替换它还是补它。',
+  '找出父代里最根本的那个错误结构，把那块推翻重写 —— 不是打补丁，是换掉它。',
+  '用最小的改动先让一条挂掉的用例过；过了再说下一条，别一次全改。',
+];
+
 /** 变异：拿父代产物 + 它错在哪（失败用例），给出下一代。真的改，不是重写。 */
-export function buildMutatePrompt(demand, parentText, feedback, genes, tried) {
+export function buildMutatePrompt(demand, parentText, feedback, genes, tried, angle) {
   const lines = [];
   lines.push('你在参与一次进化。你不是从头写，你是改一份已经存在的东西。');
   lines.push('');
@@ -207,6 +373,18 @@ export function buildMutatePrompt(demand, parentText, feedback, genes, tried) {
   if (genes) {
     lines.push('## 你的性情（你只能这样想问题）');
     lines.push('aggression=' + genes.aggression + ' caution=' + genes.caution + ' curiosity=' + genes.curiosity + ' loyalty=' + genes.loyalty + ' greed=' + genes.greed + ' patience=' + genes.patience);
+    // 只报数字等于没报：模型看见「caution=0.9」会保持原样，看见「只改最小的一处」才会动手。
+    const orders = geneOrders(genes);
+    if (orders.length) {
+      lines.push('');
+      lines.push('这一代你被要求这样做（你的性情决定的，不是建议）：');
+      for (const o of orders) lines.push('- ' + o.order);
+    }
+    lines.push('');
+  }
+  if (angle) {
+    lines.push('## 这一代你从哪下手（同一个父代的其它孩子走别的路，你只管这条）');
+    lines.push(angle);
     lines.push('');
   }
   lines.push('## 你要做的');
@@ -409,6 +587,12 @@ export async function evolve(opts) {
   const root = o.root;
   const demand = o.demand || loadDemand(root);
   const gens = Number(o.gens) || 5;
+  // 跑一代不叫进化，叫「拿种子测一次分」。
+  // 两件事的结论完全相反：单代的 ascend 恒为 0，因为它压根没繁殖；
+  // 历史上那批「0.0% → 0.0% · 1/1」的编年史就是这么读出来的 ——
+  // 记录写着「没进步」，真相是「没开始」。用同一个字段承载两种意思，
+  // 报表就会替人下一个他没做过的实验的结论（2026-11-30 审计）。
+  const mode = gens < 2 ? 'evaluate' : 'evolve';
   const pop = Number(o.pop) || 4;
   const mutate = o.mutate;
   if (typeof mutate !== 'function') throw new Error('evolve 需要一个 mutate(parent, feedback, genes, i) 函数');
@@ -462,8 +646,11 @@ export async function evolve(opts) {
   for (let g = 0; g < gens; g += 1) {
     let genTokens = 0;   // 这一代的真实 token，跟着 round 一起存档
     // 1) 判分（世界跑真命令，不是打分）
-    for (const ind of colony) {
-      const r = scoreOf(root, demand, ind.text, ind.id + '-g' + g);
+    // 全族并发判分（上限 SCORE_CONCURRENCY 路）：judge 是独立子进程，串行只是把等待排成一列。
+    // 结果按 colony 原顺序装回数组，下面逐人写回的字段与顺序一字未动 —— 顺序错了就是替别人签字。
+    const genScores = await scoreAll(root, demand, colony, (ind) => ind.id + '-g' + g, SCORE_CONCURRENCY);
+    for (const [gi, ind] of colony.entries()) {
+      const r = genScores[gi];
       ind.score = r.score;
       ind.passed = r.passed;
       ind.total = r.total;
@@ -636,7 +823,9 @@ export async function evolve(opts) {
       const laneOfCall = (typeof o.laneOf === 'function' ? (o.laneOf(i) || o.lane) : o.lane);
       try { COST.recordCost(root, { gen: g, agent: parent.id, lane: laneOfCall || (demand && demand.lane) || 'unknown', ms: Date.now() - tMut, tokens: usedTokens }); } catch { /* 记账失败不该让一整代白跑 */ }
       next.push({
-        id: 'g' + (g + 1) + 'p' + i, gen: g + 1, parent: parent.id, genes: parent.genes,
+        id: 'g' + (g + 1) + 'p' + i, gen: g + 1, parent: parent.id,
+        // 性情跟着一起抖：同一父代的多个孩子若共享同一副性情，它们会走出同样的路（实测分化 0.174）。
+        genes: driftGenes(parent.genes, parent.id, i),
         text: childText, mutated, tried,
       });
     }
@@ -662,7 +851,7 @@ export async function evolve(opts) {
   const tokenTotal = rounds.reduce((a, r) => a + (Number(r.tokens) || 0), 0) + carryTokens;
   return {
     ok: true,
-    gens: rounds.length, pop,
+    gens: rounds.length, pop, mode,
     baseline: demand.baseline,
     first, last,
     ascend: Math.round((last.best - first.best) * 1000) / 1000,
@@ -670,7 +859,9 @@ export async function evolve(opts) {
     // 2026-11-19 实测：8B 从 0.75 爬到 12/12 满分那一代，两个人写出一模一样的正解，
     // diverge=0 被这个判据报成 collapsed=true —— 那是收敛到唯一正解，是好事，不是训化。
     // 分化只在「还在找路」的阶段有信息量。
-    collapsed: last.regime === 'collapsed',
+    // 单代连繁殖都没开始，那点分化是种子自己跟自己比 —— 它证明不了塌缩，也证明不了收敛。
+    // 把「没测」报成「塌缩」，等于让一次评估替一次进化背锅（2026-11-30）。
+    collapsed: mode === 'evaluate' ? false : last.regime === 'collapsed',
     beatDemand: last.best >= demand.baseline,
     bestEver: { score: bestEver.score, gen: bestEver.gen, id: bestEver.id, file: bestEver.file, text: bestEver.text },
     rounds, lineageFile,

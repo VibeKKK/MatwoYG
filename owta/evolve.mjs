@@ -10,9 +10,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { evolve, loadDemand, buildMutatePrompt, extractEdits, applyEdits } from './lib/evolve.mjs';
+import { evolve, loadDemand, buildMutatePrompt, extractEdits, applyEdits, ANGLES } from './lib/evolve.mjs';
 import { resolveAsk, laneIds } from '../lib/lanes.mjs';
 import { laneAt } from './lib/mine.mjs';
+import { gradeLanes } from './lib/lane-grade.mjs';
 import { judgeDifficulty, formatDifficulty, withSample } from './lib/difficulty.mjs';
 import { candidateFromBest, writeCandidateSet } from './lib/mg-candidates.mjs';
 
@@ -40,7 +41,12 @@ const pop = Number(argOf(argv, 'pop', 4));
 // 多通道分工（2026-11-25）：--lane deepseek,qoder 让不同个体用不同脑子。
 // 为什么有用：同一通道的变异会一起卡在同一个局部最优（diverge 上不去），
 // 异源变异才有机会跳出；成本不变（还是 pop 次调用），只是换了谁来回。
-const lanes = String(argOf(argv, 'lane', 'codebuddy')).split(',').map((s) => s.trim()).filter(Boolean);
+const lanesRaw = String(argOf(argv, 'lane', 'codebuddy')).split(',').map((s) => s.trim()).filter(Boolean);
+// 通道速度分级（2026-11-30）：按历史成本账把慢的 / 不报 token 的降为少数派。
+// 必须有样本才降级（minSamples），没有证据就保持调用者给的顺序 —— 不许靠猜。
+const _graded = gradeLanes(lanesRaw, { root: process.env.OWTA_ROOT || HERE });
+const lanes = _graded.ordered;
+for (const _n of _graded.notes) console.log(_n);
 const lane = lanes[0];
 const dry = argv.includes('--dry');
 
@@ -113,7 +119,8 @@ const res = await evolve({
   // 记账只在 evolve 内部做，token 从这儿递过去：一次 mutate 可能含多次调用，取完清零。
   takeTokens: () => { const n = pendingTokens; pendingTokens = 0; return n; },
   mutate: async (parentText, feedback, genes, _i, tried) => {
-    const prompt = buildMutatePrompt(demand, parentText, feedback, genes, tried);
+    // 同一个父代的 pop 个孩子必须走不同的路：角度按 i 轮换，不是靠温度碰运气。
+    const prompt = buildMutatePrompt(demand, parentText, feedback, genes, tried, ANGLES[_i % ANGLES.length]);
     // 调试用：把真正发给模型的那段存下来。不然「通没通」只能靠猜，
     // 而「猜通了」和「通了」差着一整轮额度（2026-11-20）。
     if (process.env.OWTA_DEBUG_PROMPT) {
@@ -152,15 +159,41 @@ const res = await evolve({
 
 const secs = ((Date.now() - t0) / 1000).toFixed(1);
 console.log('---');
+if (res.mode === 'evaluate') console.log('模式     评估：只拿种子测一次分，没有繁殖 —— 想看它能不能变强，要 --gens 2 以上');
 for (const r of res.rounds) console.log('gen ' + r.gen + ' best=' + r.best + ' mean=' + r.mean + ' diverge=' + r.diverge);
 console.log('---');
-console.log('ascend   ' + res.ascend + '   （>0 才算真的在变强）');
+// 单代的 ascend 恒为 0，因为压根没繁殖。把它印成「0」等于替人下结论：
+// 「这题没进步」和「这题还没开始」是两句完全不同的话（2026-11-30）。
+const ascendLine = res.mode === 'evaluate'
+  ? '—   （单代不繁殖，看不出进步；这个横杠不是 0 分）'
+  : String(res.ascend) + '   （>0 才算真的在变强）';
+console.log('ascend   ' + ascendLine);
 // 梯度：这题值不值得挖。没有 demand.gradient 就报 unknown，不猜 —— 猜一个 verdict 比不报更糟。
 try {
   const g = res.gradient || { verdict: 'unknown', gap: null, why: '这道题没有 gradient 数据' };
   console.log('gradient ' + g.verdict + '   ' + (g.why || '') + (g.gap == null ? '' : '（gap ' + g.gap + '）'));
 } catch { /* 打不出来不影响主流程 */ }
-console.log('diverge  ' + (res.last ? res.last.diverge : '—（这次没跑，经验库直接命中）') + '   （<0.4 就是塌缩，训化不是进化）');
+// 分化怎么读，取决于「达没达标」——同一句「<0.4 就是塌缩」在两道题上说的是反的：
+//   exploring（≥0.4）还没分头试路，正常；
+//   converged（<0.4 但达标）大家写出了同一个正解，这是**好事**，报成塌缩就是尺子撒谎；
+//   collapsed（<0.4 且没达标）全族卡在同一个坑里，这才是真的训化。
+// 2026-11-30 实测：guardian 题 pop=4 从 0 爬到满分，文本分化只有 0.157 ——
+// 正解本来就只有一种写法。内部判定（lib/evolve.mjs 的 regime）一直是对的，错的是这句文案。
+const REGIME_NOTE = {
+  exploring: '≥0.4：还在分头试不同的路',
+  converged: '<0.4 但已达需求：收敛到同一个正解，不是塌缩',
+  collapsed: '<0.4 且没达标：全族卡在同一个坑里，这才是塌缩',
+};
+{
+  const dv = res.last ? res.last.diverge : null;
+  const rg = res.last && res.last.regime ? res.last.regime : null;
+  // 单代没有繁殖，分化只说得出「种子彼此有多像」，说不了「全族会不会一起卡死」。
+  if (res.mode === 'evaluate') {
+    console.log('diverge  ' + (dv == null ? '—' : dv) + '   （单代评估：这是种子之间的差异，不是族群的收敛或塌缩）');
+  } else {
+    console.log('diverge  ' + (dv == null ? '—（这次没跑，经验库直接命中）' : dv) + '   ' + (rg && REGIME_NOTE[rg] ? '（' + rg + '：' + REGIME_NOTE[rg] + '）' : '（判不了：这一跑没有分化数据）'));
+  }
+}
 console.log('collapsed ' + res.collapsed);
 console.log('beat      ' + res.beatDemand + '   基线 ' + res.baseline);
 console.log('耗时 ' + secs + 's · 谱系 ' + res.lineageFile);
@@ -264,7 +297,20 @@ if (candOut || argv.includes('--json')) {
   }
   if (argv.includes('--json')) {
     // 走真 stdout：上面把 console.log 改到了 stderr，机器读的那一份不能跟着走错。
-    process.stdout.write(JSON.stringify({ ...doc, lineage: res.lineageFile, gens: res.gens, ascend: res.ascend, beat: res.beatDemand, tokens: res.tokens }, null, 2) + String.fromCharCode(10));
+    // 机器消费方也要能分清「跑了一代」和「进化了」：只给 gens 不给 mode，
+    // 下游照样会把单代的 0 读成「没进步」（2026-11-30）。轮次轨迹一起给，省得再去啃编年史。
+    process.stdout.write(JSON.stringify({
+      ...doc,
+      lineage: res.lineageFile,
+      gens: res.gens,
+      mode: res.mode,
+      rounds: (res.rounds || []).map((r) => ({ gen: r.gen, best: r.best, mean: r.mean, diverge: r.diverge, regime: r.regime })),
+      ascend: res.ascend,
+      collapsed: res.collapsed,
+      beat: res.beatDemand,
+      best: res.bestEver ? { score: res.bestEver.score, gen: res.bestEver.gen, id: res.bestEver.id } : null,
+      tokens: res.tokens,
+    }, null, 2) + String.fromCharCode(10));
   } else if (candOut) {
     console.log('候选集 ' + candOut + '（' + cands.length + ' 份 · 可直接喂 atwo dispatch --candidates）');
   }
