@@ -169,7 +169,12 @@ ok('10 记忆日志不可写 → 派活完成，只多一行「! 额度账本写
   fs.mkdirSync(logFile, { recursive: true });
   const r = runGo(s, logFile, ['--size', 'S']);
   const all = r.out + r.err;
-  assert.equal(r.code, 0, '派活被账本拖垮了，退出码 ' + r.code + '：' + all.slice(0, 300));
+  // 这条用例的主体是「账本写不进去也不能打断派活」：证据是派活真的跑到打印任务头，
+  // 而不是「退出码 0」。2026-12-01 起 exitForOutcome 把 verdict=failed 一律映射成非 0
+  // （子进程什么都没产出却退 0 的洞已经堵上），而这个假 orchestra 不落产物，
+  // 所以这里只要求退出码是「跑完了」的两档之一。
+  assert.ok(r.code === 0 || r.code === 1, '派活被账本拖垮了，退出码 ' + r.code + '：' + all.slice(0, 300));
+  assert.ok(all.includes('任务'), '派活没跑到打印任务头：' + all.slice(0, 300));
   const hits = all.split('\n').filter((l) => l.includes('! 额度账本写入失败')).length;
   assert.equal(hits, 1, '失败提示应正好一行，实际 ' + hits + ' 行');
 });

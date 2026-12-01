@@ -31,11 +31,20 @@ const fake = (ms, body) => {
   return p;
 };
 
-const runGo = ({ orch, deadline, target = 'lib/probe_p01.mjs' }) => {
+const runGo = ({ orch, deadline, target = 'lib/probe_p01.mjs', env = {} }) => {
   const r = spawnSync(process.execPath, [ATWO, 'go', `交付 ${target}`, '--size', 'S', '--json'], {
     cwd: HERE,
     encoding: 'utf8',
-    env: { ...process.env, ATWO_ORCH: orch, ATWO_GO_DEADLINE_MS: String(deadline), ORCH_NO_CACHE: '1' },
+    env: {
+      ...process.env,
+      ATWO_ORCH: orch,
+      ATWO_GO_DEADLINE_MS: String(deadline),
+      ORCH_NO_CACHE: '1',
+      // 档位文件隔离：atwo_mode.test.mjs 会并行改写 .atw/mode.json，
+      // 共用一个文件时本用例会随别的用例的进度漂（2026-12-01 实测）。
+      ATWO_MODE_FILE: path.join(TMP, 'mode.json'),
+      ...env,
+    },
   });
   let j = null;
   try { j = JSON.parse(r.stdout); } catch { /* 拿不到 JSON 就让断言去报 */ }
@@ -62,9 +71,21 @@ fs.writeFileSync(MODE, JSON.stringify({ mode: 'off', since: new Date().toISOStri
 
   t('没产物 → failed，退出码非 0', () => {
     fs.rmSync(probe, { force: true });
-    const { status, json } = runGo({ orch: fake(5000, 'export const a = 1;\n'), deadline: 600 });
+    // 关掉扫盘兜底：这一条测的是「点名的目标没落下 → failed」。
+    // 并行跑全量时别的用例会往 lib/ 写文件，扫盘会把它们认成这次的产物（2026-12-01 实测）。
+    const { status, json } = runGo({ orch: fake(5000, 'export const a = 1;\n'), deadline: 600, env: { ATWO_OUTCOME_SCAN: '0' } });
     eq(status !== 0, true, '退出码应非 0');
     eq(json && json.data && json.data.outcome && json.data.outcome.verdict, 'failed', 'verdict');
+  });
+
+  t('猜错路径但产物落在别处 → 扫盘认得出（landedVia=scan）', () => {
+    // 假 orchestra 固定写 lib/probe_p01.mjs，而这次 PRD 点名的是一条不存在的路径。
+    fs.rmSync(probe, { force: true });
+    const { json } = runGo({ orch: fake(300, 'export const b = 2;\n'), deadline: 6000, target: 'lib/probe_nowhere.mjs' });
+    const o = json && json.data && json.data.outcome;
+    eq(o && o.verdict, 'ok', 'verdict');
+    eq(o && o.landedVia, 'scan', 'landedVia');
+    eq(Array.isArray(o && o.landed) && o.landed.some((l) => l.path === 'lib/probe_p01.mjs'), true, '扫盘命中真实产物');
   });
 
   t('产物落下了但语法坏 → partial', () => {

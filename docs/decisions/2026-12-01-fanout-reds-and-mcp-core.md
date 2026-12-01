@@ -58,3 +58,45 @@
 - 污染 `regress.mjs`：`lib/regress.mjs`（另一个会话新加的）会把文件写到 cwd 根目录，
   跑测期间就在仓库根留下一个 `regress.mjs`。不是本批改动，留给它自己收。
 - `fanout_hetero` 整跑 100 秒以上（含一次真实的 90s 静态墙），仍是测试套里最慢的一条。
+
+## 补记（同日第二轮）· 两条真缺陷：产判定被别人的文件骗了 / failed 却退 0
+
+跑第三次全量时暴露的两条，都不是测试写错，是主路径的洞：
+
+1. **扫盘兜底会把并发写盘的别人的文件认成这次产物**。`judgeOutcome`（lib/outcome.mjs:95）
+   在「PRD 点名的目标没落下」时会 `scanSince` 整个仓库，把 20 秒内改过的文件全算产物
+   （SKIP_DIRS 只排 memory/.atw/node_modules/_probe/.git）。4 路并行跑测试时别的用例往 lib/ 写文件，
+   于是一个「什么都没产出」的 go 被判成 ok。
+   改法：`snapshotSince(root, sinceMs)` 在 spawn 之前拍快照（path → size:mtime），
+   `judgeOutcome({ pre })` 在扫盘时跳过「派活前就在、一个字节没变」的条目；
+   另有 `ATWO_OUTCOME_SCAN=0` 彻底关掉兜底（要确定性时用）。
+   诚实边界：快照砍不掉「同一时间窗口里别人新写的文件」，只能砍掉「本来就在盘上」这一类。
+2. **verdict=failed 却 exit 0**。`exitForOutcome`（lib/outcome.mjs:210）原来对非 ok 的结论
+   直接透传子进程退出码 —— 子进程「什么都没干但正常退出」时，调用方收到 0 = 「成了」。
+   改法：`if (verdict === 'failed') return (typeof code === 'number' && code !== 0) ? code : 1;`
+
+连带（同批修）：
+
+- `test/all.mjs` 加 `SLOW_MS`（score_rubric 240s / fanout_hetero 300s / go_outcome 150s）——
+  90s 是防挂死的墙，不是性能评分；score_rubric 单跑 72s，并行下必被误杀。
+- `test/go_outcome.test.mjs`：档位文件隔离（`ATWO_MODE_FILE` 指到自己的临时目录，
+  原来和 `atwo_mode.test.mjs` 共用 .atw/mode.json → 并行互踩）；「没产物」那条显式关扫盘；
+  新增一条正面钉住扫盘兜底（`landedVia=scan`），免得关掉开关后没人再验它。
+- `test/quota_log.test.mjs` 第 10 条：原来靠「exit 0」证明派活没被账本拖垮 —— 那正是上面第 2 条漏洞的
+  表现形式。改成断言「派活跑到了打印任务头 + 失败提示正好一行」，退出码允许 0/1 并写明原因。
+
+## 验收（真跑）
+
+- `node test/all.mjs --quiet` → **221 / 221 通过 · 用时 131–140s**（0 假红；上一轮是 219/220 + 2 污染）
+- `node atwo.mjs proof "全量 221 文件通过…" --cmd "node test/all.mjs --quiet" --timeout 400000`
+  → exit 0 · 140671ms（这条同时让闸门的 delivery-proof 从 skip 变绿）
+- `node atwo.mjs gate --no-tests` → 全绿（只剩 tests / accept / e2e 三步未验）
+- `node tools/score.mjs --no-write` → **94.6 / 100（权重 139/147）**，唯一红仍是 `J10e`（人工复核账本是空的）
+
+## 还没做
+
+- 快照过滤只能砍「旧文件」；「同一时间窗口别人新写的文件」仍可能被认成产物。要更强，得让 orchestra
+  自己申报写过的路径（现在是靠扫）。
+- 并行跑测仍会往仓库根漏文件（`.probe/`、`.tmp/`、`.seam-verify-*.mjs`、`regress.mjs`），
+  属于各测试自己的收尾责任，不是 runner 能兜的。
+

@@ -41,3 +41,19 @@ Managed by ATW. Edits outside this block are preserved; edits inside may be over
 **禁止整文件 `git add <共享文件>`**（这是 `git add -A` 的同型变体）：提交前 `git diff <file>` 逐段确认只含自己的 hunk，
 别人的要么 `git add -p` 挑，要么先备份 + `git checkout -- <file>` 再打自己的补丁 + 把备份拷回。
 判据一句话：**如果对方今天回滚了他所有未提交改动，我这个提交还跑得起来吗？** 跑不起来就说明把他的东西带进来了。
+
+## MG 使用规矩（2026-12-01 定，用户明确要求）
+
+**一、改代码一律走 `mg patch`，不自己敲 Edit。**
+
+例外只有 ruler 文件 —— `lib/gate.mjs` / `lib/pregate.mjs` / `lib/should.mjs` / `assay/tests.mjs` / `vm/oracle-contract.json` / `test/**`（定义在 `lib/redloop.mjs:20` 与 `:27`）。这些是尺子，改它让自己通过正是这套体系要防的事，只能人改。
+
+理由不是「流程好看」：`mg patch` 把改动关在隔离副本里、跑验收、出补丁，红了主仓库零改动。我直接 Edit 等于跳过验收，而且事后没人能复核我到底改了哪几行。
+
+**二、一件以上的活走 `mg fanout`**，不用自己反复调工具串着干。
+
+**三、派活前先看授权**：`mg grant show`。写权限默认关（`allowWrite:false`），要人放一句才能开，且有有效期 —— 不是永久通行证。
+
+**四、后台任务不算交差。** `mg job` 里的 `ok` 是**任务的退出码**，不是产物合格。收工必须过 `mg gate`，产物还要单独 `mg check`。历史教训：`.atw/jobs` 里 40 条记录 23 条失败，而「成功」那 17 条里有多少真合格，没人核过。
+
+**五、已知缺陷**：ruler 门把「新建测试文件」也算成改题拦掉（`RULER_PREFIX = ['test/']` 没区分「新增」与「修改」），尚未修。

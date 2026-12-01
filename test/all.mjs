@@ -48,6 +48,10 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const SELF = path.basename(fileURLToPath(import.meta.url));
 const TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS || 90000) || 90000;
+// 单测上限是「防挂死」的墙，不是「性能评分」。有些测试天生慢（要跑整条闸门、或含一次
+// 90s 的静态墙），用一把 90s 的尺子量它们只会制造假红 —— 2026-12-01 实测：
+// score_rubric 单跑 72s，4 路并行下越过 90s 被打死，复跑又绿。
+const SLOW_MS = { 'score_rubric.test.mjs': 240000, 'fanout_hetero.test.mjs': 300000, 'go_outcome.test.mjs': 150000 };
 
 const argv = process.argv.slice(2);
 const pick = (flag, dflt) => {
@@ -88,12 +92,15 @@ console.log('跑 ' + files.length + ' 个测试文件'
   + (noRetry ? '（不复跑）' : '')
   + ' · ' + PARALLEL + ' 路并行'
   + (exclusive.length ? ' · ' + exclusive.length + ' 个独占串行' : '')
-  + ' · 单测上限 ' + (TIMEOUT_MS / 1000) + 's');
+  + ' · 单测上限 ' + (TIMEOUT_MS / 1000) + 's'
+  + (() => { const n = files.filter((f) => SLOW_MS[f]).length; return n ? '（' + n + ' 条放宽到 150–300s）' : ''; })());
 
 // 真超时信号（子进程被打死 或 自己打出来的 ETIMEDOUT / timed out）
 const HARD_TIMEOUT = /ETIMEDOUT|timed out|timed-out/i;
 // 只是「提到超时」——测试正文里出现这两个字很正常，不能据此判它超时（曾被自己的断言带偏）
 const SOFT_TIMEOUT = /超时|timeout/i;
+
+const timeoutFor = (f) => SLOW_MS[f] || TIMEOUT_MS;
 
 function runOnce(f) {
   return new Promise((resolve) => {
@@ -113,7 +120,7 @@ function runOnce(f) {
     const timer = setTimeout(() => {
       killed = true;
       try { child.kill('SIGKILL'); } catch { /* 已经退出 */ }
-    }, TIMEOUT_MS);
+    }, timeoutFor(f));
     const done = (code, err) => {
       if (settled) return;
       settled = true;

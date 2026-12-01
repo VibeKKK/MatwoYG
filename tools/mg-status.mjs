@@ -132,6 +132,23 @@ const rebel = readRebel();
 const owta = readOwta();
 const pile = { fanout: countDir('.atw/fanout'), inbox: countDir('.atw/inbox'), mailbox: countDir('collab/mailbox') };
 
+// 后台任务的已收/未收：只数 endedAt 非空（跑完了）、seen 不是 true 的
+const jobs = (() => {
+  const dir = path.join(REPO, '.atw', 'jobs');
+  let files = [];
+  try { files = fs.readdirSync(dir).filter((n) => n.endsWith('.json')); } catch { files = []; }
+  const done = [];
+  for (const n of files) {
+    try {
+      const m = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'));
+      if (m && m.endedAt) done.push(m);
+    } catch { /* 读不出来就跳过 */ }
+  }
+  const unseen = done.filter((m) => m.seen !== true);
+  const oldestEndedAt = unseen.map((m) => m.endedAt).sort()[0] || null;
+  return { total: files.length, done: done.length, unseen: unseen.length, oldestEndedAt };
+})();
+
 // 下一步：把「状态」翻译成「动作」。doctor 的价值全在这一段
 const todo = [];
 if (gate.state === 'red') {
@@ -149,7 +166,7 @@ if (pipeWarn(pile.fanout)) todo.push(`产物堆积 ${pile.fanout} 批 → 该归
 function pipeWarn(n) { return typeof n === 'number' && n > 200; }
 
 if (asJson) {
-  process.stdout.write(JSON.stringify({ at: new Date().toISOString(), gate, rebel, owta, pile, todo }, null, 2) + '\n');
+  process.stdout.write(JSON.stringify({ at: new Date().toISOString(), gate, rebel, owta, pile, jobs, todo }, null, 2) + '\n');
   process.exit(0);
 }
 
@@ -178,6 +195,7 @@ L.push(pad('rebellion', 11) + (rebel.state === 'ok'
   ? `${rebel.ammo} 条弹药 · 当前开着 ${rebel.open} / 顶住 ${rebel.heldNow} · 最近 ${String(rebel.lastAt).replace('T', ' ').slice(0, 16)}`
   : rebel.detail));
 L.push(pad('堆积', 11) + `产物 ${pile.fanout} 批 · 收件箱 ${pile.inbox} · 信箱 ${pile.mailbox}`);
+if (jobs.unseen > 0) L.push(pad('未收', 11) + `${jobs.unseen} 条结果没收 · 最早 ${fmtOwta(jobs.oldestEndedAt)}`);
 if (todo.length) {
   L.push('');
   L.push('该处理的：');

@@ -74,7 +74,7 @@ import { probeReviewers, formatProbes } from './lib/reviewer-probe.mjs';
 import { shouldDelegate, formatShould } from './lib/should.mjs';
 import { runRedloop as RED_LOOP, formatRedloop as RED_FORMAT } from './lib/redloop.mjs';
 import { runGate, formatGate, formatGateBrief, acceptTargets } from './lib/gate.mjs';
-import { judgeOutcome, formatOutcome, exitForOutcome, judgeStall, pruneLanes } from './lib/outcome.mjs';
+import { judgeOutcome, formatOutcome, exitForOutcome, judgeStall, pruneLanes, snapshotSince } from './lib/outcome.mjs';
 import { checkCircuit, recordCircuit } from './lib/circuit.mjs';
 import { sendAlert } from './lib/alert.mjs';
 import { renderTests, runAffectedTests } from './lib/test-facts.mjs';
@@ -869,6 +869,12 @@ async function cmdGo(args) {
     }
   }
 
+  // 派活前拍快照：扫描兜底靠它剔掉「本来就在盘上」的旧文件（见 lib/outcome.mjs 的 snapshotSince）
+  const allowScan = process.env.ATWO_OUTCOME_SCAN !== '0';
+  let preSnapshot = null;
+  if (allowScan) {
+    try { preSnapshot = snapshotSince(HERE, __t0); } catch { preSnapshot = null; }
+  }
   const code = await orchestraSupervised(argv, { env, expected: lanes.length, lanes });
   RESULT.data.agents = lanes;
   RESULT.data.argv = argv;
@@ -908,7 +914,7 @@ async function cmdGo(args) {
         return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : String(src[0]);
       } catch { return String(src[0]); }
     })();
-    const outcome = judgeOutcome({ srcText, sinceMs: __t0, cwd: HERE });
+    const outcome = judgeOutcome({ srcText, sinceMs: __t0, cwd: HERE, pre: preSnapshot, allowScan });
     RESULT.data.outcome = outcome;
     // 每次 go 落一条分数：这条记录才是「同批活有没有变好」的依据，不靠人记。
     try {
