@@ -119,6 +119,23 @@ function extractJson(text) {
 const NEED_AUTH = /Authentication required|Please use .login|not logged in|未登录/i;
 
 /** 派一次活。返回 { ok, addedText, elapsedMs, outputChars, raw } */
+/**
+ * 剥掉 CLI hook 打印的横幅（ATW SessionStart / SessionEnd / Hook 之类）。
+ *
+ * 为什么单独成函数：2026-12-02 的 codebuddy 修复原本写成一段内联 IIFE，
+ * 结果没有任何可 import 的接缝 —— 想给它写判官，只能真去调一次 CLI（花钱、不稳定）。
+ * 抽成纯函数后，四种输入四种输出就能被直接断言。
+ *
+ * 只剥两头连续的横幅行与空行，正文一行不动；正文里出现 ATW 字样不会被误剥，
+ * 因为正则要求整行以 ATW/SessionStart/SessionEnd/Hook 开头。
+ */
+export function stripHookBanner(text) {
+  const BANNER = /^(?:ATW\s+Session(?:Start|End)|Session(?:Start|End)|Hook\b)/i;
+  const lines = String(text == null ? '' : text).split(/\r?\n/);
+  while (lines.length && (!lines[0].trim() || BANNER.test(lines[0].trim()))) lines.shift();
+  while (lines.length && (!lines[lines.length - 1].trim() || BANNER.test(lines[lines.length - 1].trim()))) lines.pop();
+  return lines.join('\n');
+}
 export async function askCodeBuddy(prompt, opts = {}) {
   const { timeoutMs = 300000, cwd, permissionMode = 'acceptEdits' } = opts;
   // 2026-11-15 实测（同一任务：写 40~60 行三函数模块，--tools ""）：
@@ -232,14 +249,7 @@ export async function askCodeBuddy(prompt, opts = {}) {
   // 2026-12-02：CLI 的 SessionStart hook 会把「ATW SessionStart」这类横幅追加在答案尾部，
   // 透传会让上层把横幅当成答案的一部分（实测 addedText = "活着\n\nATW SessionStart"）。
   // 只剥尾部连续几行里的 hook 横幅，正文一个字不动。
-  const BANNER = /^(?:ATW|SessionStart|SessionEnd|Hook)\b/i;
-  const answer = (() => {
-    const lines = String(text).split(/\r?\n/);
-    // 横幅既可能在前（hook 先打印）也可能在后，两头都剥；正文一行不动。
-    while (lines.length && (!lines[0].trim() || BANNER.test(lines[0].trim()))) lines.shift();
-    while (lines.length && (!lines[lines.length - 1].trim() || BANNER.test(lines[lines.length - 1].trim()))) lines.pop();
-    return lines.join('\n');
-  })();
+  const answer = stripHookBanner(text);
 
   return {
     ok: r.code === 0 || !!answer,
