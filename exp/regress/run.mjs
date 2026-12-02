@@ -1,0 +1,117 @@
+// exp/regress/run.mjs —— 通用的「从 git 历史造判官」驱动器（atwo-regress-live/1）
+//
+// 与 .probe/regress-live.mjs 的区别：不做任何 commit 特判。
+// 反向变异 = 把该 commit 自己的补丁用 `git apply -R` 反着打回去，
+// 所以任何 fix commit 都能当靶子，不用为每个 commit 手写 mutate/restore。
+//
+// 用法：
+//   node exp/regress/run.mjs --sha dd947f3f --test test/cand_labelizer_readbase.test.mjs
+//   node exp/regress/run.mjs --sha dd947f3f --scan            # 只列候选 commit
+//
+// 退出码：0 verified / 4 其它结论 / 3 环境前置失败
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+import { exportTree, judgeCandidate, stable } from '../../lib/regress.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..', '..');
+
+const argv = process.argv.slice(2);
+const arg = (name, dflt = '') => {
+  const i = argv.indexOf(name);
+  return i >= 0 && argv[i + 1] ? argv[i + 1] : dflt;
+};
+
+const repo = path.resolve(arg('--repo', ROOT));
+const sha = arg('--sha');
+const testRel = arg('--test', 'test/cand_labelizer_readbase.test.mjs');
+
+if (!sha) {
+  console.error('用法：node exp/regress/run.mjs --sha <commit> [--test <rel>] [--keep-trees]');
+  process.exit(3);
+}
+
+// 1) 两棵树：commit^（坏）与 commit（好）。用 git worktree，不碰主工作区。
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'regress-live-'));
+const badRoot = path.join(work, 'bad');
+const goodRoot = path.join(work, 'good');
+const bad = exportTree(repo, sha + '^', badRoot);
+const good = exportTree(repo, sha, goodRoot);
+if (!bad || !bad.ok || !good || !good.ok) {
+  console.error('导出树失败：' + JSON.stringify({ bad, good }));
+  process.exit(3);
+}
+
+// 2) 候选测试放进两棵树（它按相对路径 import 该树的 lib/）
+const testAbs = path.resolve(repo, testRel);
+const body = fs.readFileSync(testAbs, 'utf8');
+const put = (root, rel) => {
+  const dst = path.join(root, rel);
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  fs.writeFileSync(dst, body, 'utf8');
+};
+put(bad.dir, testRel);
+put(good.dir, testRel);
+
+// 3) 跑：退出码 0 = 绿
+const runAt = (dir) => {
+  try {
+    const out = execFileSync(process.execPath, ['--test', testRel], {
+      cwd: dir, encoding: 'utf8', timeout: 120000, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return { ok: true, out };
+  } catch (e) {
+    return { ok: false, out: String((e && (e.stdout || e.message)) || '') };
+  }
+};
+
+// 4) 反向变异：把该 commit 的补丁反着打回去（这就是「把修复撤销」）
+const patch = execFileSync('git', ['-C', repo, 'format-patch', '-1', '--stdout', sha], {
+  encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+});
+const patchFile = path.join(work, 'reverse.patch');
+fs.writeFileSync(patchFile, patch, 'utf8');
+
+const mutate = (dir) => {
+  try {
+    execFileSync('git', ['-C', dir, 'apply', '-R', '--whitespace=nowarn', patchFile], { encoding: 'utf8' });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, detail: String((e && e.message) || '') };
+  }
+};
+const restore = (dir) => {
+  try {
+    execFileSync('git', ['-C', dir, 'checkout', '--', '.'], { encoding: 'utf8' });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, detail: String((e && e.message) || '') };
+  }
+};
+
+const verdict = judgeCandidate({ runAt, badDir: bad.dir, goodDir: good.dir, mutate, restore });
+const stableRun = stable(runAt, good.dir, 2);
+
+// 注意：formatRegress 是给 scanGitHistory 的结果用的（它要 candidates 数组），
+// 判官结论得自己排版 —— 早先我误传过去，只得到一句「✗ 没有结果」。
+const mark = (b) => (b ? '绿' : '红');
+const L = [];
+L.push('从 git 历史造判官 · ' + sha.slice(0, 8) + ' · 候选 ' + testRel);
+for (const f of verdict.facts || []) {
+  if (f.step === 'bad') L.push('  bad    ' + mark(f.pass) + '（expect 红）');
+  else if (f.step === 'good') L.push('  good   ' + mark(f.pass) + '（expect 绿）');
+  else if (f.step === 'mutate') L.push('  mutate ' + (f.ok ? 'ok' : 'failed: ' + f.why));
+  else if (f.step === 'mutant') L.push('  mutant ' + mark(f.pass) + '（expect 红）');
+}
+L.push('  稳定  ' + (stableRun.ok ? '两次一致 ' + JSON.stringify(stableRun.results) : '不一致 ' + JSON.stringify(stableRun.results)));
+L.push('  结论  ' + (verdict.verdict || '?') + ' —— ' + (verdict.why || ''));
+console.log(L.join('\n'));
+
+if (!argv.includes('--keep-trees')) {
+  try { fs.rmSync(work, { recursive: true, force: true }); } catch {}
+}
+process.exit(verdict.verdict === 'verified' ? 0 : 4);
