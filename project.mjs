@@ -8,7 +8,7 @@
 //   node project.mjs next             # 下一件该做的事（依赖齐全 + 判官最稀薄）
 //   node project.mjs status --json
 import fs from 'node:fs';
-import { loadProject, saveProject, emptyProject, addModule, setStatus, nextModule, brief, formatProject } from './lib/projectmem.mjs';
+import { loadProject, saveProject, emptyProject, addModule, setStatus, nextModule, brief, formatProject, parseSpec, mergeSpec } from './lib/projectmem.mjs';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0] || 'status';
@@ -52,6 +52,19 @@ switch (cmd) {
   case 'brief': {
     const p = get();
     process.stdout.write(brief(root, p) + '\n');
+    break;
+  }
+  case 'import': {
+    const specFile = arg('--spec');
+    if (!specFile || !fs.existsSync(specFile)) { console.error('✗ 没有规格文件：--spec <路径>'); code = 2; break; }
+    const spec = parseSpec(fs.readFileSync(specFile, 'utf8'));
+    for (const pr of spec.problems) console.error('! ' + pr);
+    if (!spec.ok) { console.error('✗ 规格里没有可用的模块行'); code = 2; break; }
+    const p = get();
+    if (argv.includes('--fresh')) { const np = emptyProject(spec.name || p.name); Object.assign(p, np); }
+    const r = mergeSpec(p, spec);
+    saveProject(root, p);
+    console.log('规格导入：新增 ' + r.added + ' 个 · 更新 ' + r.updated + ' 个 · 账里共 ' + r.total + ' 个');
     break;
   }
   case 'next': {

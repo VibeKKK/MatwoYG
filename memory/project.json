@@ -1,0 +1,36 @@
+{
+  "contract": "atwo-project/1",
+  "name": "undici timers 复刻（5k 行实验）",
+  "createdAt": "2026-12-02T07:42:16.044Z",
+  "modules": [
+    {
+      "id": "harness",
+      "path": "exp/timers/harness.mjs",
+      "summary": "跑 undici 自带 14 条 timers 测试",
+      "exports": [
+        "runTimersSuite"
+      ],
+      "dependsOn": [],
+      "status": "pending",
+      "oracle": null,
+      "note": ""
+    },
+    {
+      "id": "timers",
+      "path": "exp/timers/timers.mjs",
+      "summary": "定时器表实现",
+      "exports": [
+        "setTimeout",
+        "clearTimeout"
+      ],
+      "dependsOn": [
+        "harness"
+      ],
+      "status": "pending",
+      "oracle": null,
+      "note": ""
+    }
+  ],
+  "notes": [],
+  "updatedAt": "2026-12-02T07:45:50.363Z"
+}

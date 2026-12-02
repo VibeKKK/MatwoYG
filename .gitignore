@@ -36,6 +36,9 @@ STATE.md
 memory/STATE.md
 memory/*.json
 memory/*.jsonl
+# 工程账必须进 git：缺口②的跨模块记忆靠它跨会话、跨周存活，
+# 只在本地的话换台机器就失忆，而且改接口这件事没人能 review。
+!memory/project.json
 collab/heartbeat.json
 collab/load.json
 collab/.armed
