@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+// 每晚跑一次全量测试，结果落 .atw/nightly/<日期>.json
+//
+// 为什么不在 pre-push 里跑：push 时多等两分钟，跳过 --no-tests 就变成常态
+// （实测 .atw/gate.log 里 tests 步被跳过 711 次，226 个测试在自动化里从不运行）。
+// 夜里没人等，跑得起。
+//
+// 并行度用环境变量 TEST_PARALLEL=2（test/all.mjs 只认这个，没有 --parallel 参数）：
+//   2026-12-02 实测 223 个测试文件 —— 1 路 160.9s（还带 14 个假红）/ 2 路 107.6s /
+//   4 路 156.0s / 8 路 212.0s。每个测试自己 spawn 子进程，外层再并发只是抢 CPU。
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..');
+const DIR = path.join(ROOT, '.atw', 'nightly');
+const KEEP = 30;
+const TIMEOUT_MS = 20 * 60 * 1000;
+
+const t0 = Date.now();
+const r = spawnSync(process.execPath, ['test/all.mjs'], {
+  cwd: ROOT,
+  encoding: 'utf8',
+  timeout: TIMEOUT_MS,
+  env: { ...process.env, TEST_PARALLEL: '2', ATWO_COST: '0' },
+});
+const ms = Date.now() - t0;
+const out = String(r.stdout || '') + String(r.stderr || '');
+
+// test/all.mjs 的末行形如「✓ 通过 223 / 223 · 用时 107.6s」或「✗ 通过 221 / 223 …」
+const nums = out.match(/通过\s*(\d+)\s*\/\s*(\d+)/);
+const fails = [...new Set([...out.matchAll(/✗\s+(\S+\.test\.mjs)/g)].map((m) => m[1]))];
+
+const rec = {
+  at: new Date().toISOString(),
+  code: r.status,
+  ms,
+  pass: nums ? Number(nums[1]) : null,
+  total: nums ? Number(nums[2]) : null,
+  fail: nums ? Math.max(0, Number(nums[2]) - Number(nums[1])) : null,
+  fails: fails.slice(0, 30),
+  timedOut: !!r.error,
+};
+
+fs.mkdirSync(DIR, { recursive: true });
+const dest = path.join(DIR, rec.at.slice(0, 10) + '.json');
+fs.writeFileSync(dest, JSON.stringify(rec, null, 2), 'utf8');
+
+// 只留最近 KEEP 份
+const all = fs.readdirSync(DIR).filter((f) => f.endsWith('.json')).sort();
+for (const f of all.slice(0, Math.max(0, all.length - KEEP))) {
+  try { fs.unlinkSync(path.join(DIR, f)); } catch { }
+}
+
+console.log((rec.pass == null ? '（没读到通过数）' : rec.pass + ' 通过 / ' + rec.total + ' 个')
+  + ' · ' + (ms / 1000).toFixed(0) + 's'
+  + (rec.fails.length ? ' · 失败 ' + rec.fails.length + ' 个：' + rec.fails.slice(0, 5).join(', ') : ''));
+process.exit(r.status === 0 ? 0 : 1);

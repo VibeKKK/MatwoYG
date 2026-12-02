@@ -128,6 +128,27 @@ function readOwta() {
   return { state: 'ok', at: c[1], title: c[2], gain: c[3], reached: c[4], generations: c[5], runs: rows.length };
 }
 
+function readNightly() {
+  const dir = path.join(REPO, '.atw', 'nightly');
+  if (!fs.existsSync(dir)) return { state: 'none', detail: '还没跑过夜测（tools/nightly.mjs）' };
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort();
+  if (!files.length) return { state: 'none', detail: '夜测目录是空的' };
+  let rec = null;
+  try { rec = JSON.parse(fs.readFileSync(path.join(dir, files[files.length - 1]), 'utf8')); } catch { }
+  if (!rec) return { state: 'none', detail: '夜测账本读不懂：' + files[files.length - 1] };
+  const t = Date.parse(rec.at || '');
+  return {
+    state: 'ok',
+    at: rec.at,
+    pass: rec.pass,
+    total: rec.total,
+    fail: rec.fail,
+    fails: Array.isArray(rec.fails) ? rec.fails : [],
+    ms: rec.ms,
+    hoursAgo: Number.isFinite(t) ? Math.round((Date.now() - t) / 360000) / 10 : null,
+  };
+}
+
 function countDir(rel) {
   try { return fs.readdirSync(path.join(REPO, rel)).length; } catch { return null; }
 }
@@ -135,6 +156,7 @@ function countDir(rel) {
 const gate = readGate();
 const rebel = readRebel();
 const owta = readOwta();
+const nightly = readNightly();
 const pile = { fanout: countDir('.atw/fanout'), inbox: countDir('.atw/inbox'), mailbox: countDir('collab/mailbox') };
 
 // 后台任务的已收/未收：只数 endedAt 非空（跑完了）、seen 不是 true 的
@@ -172,7 +194,7 @@ if (jobs.unseen > 0) todo.push(`未收 ${jobs.unseen} 条结果没人看 → mg 
 function pipeWarn(n) { return typeof n === 'number' && n > 200; }
 
 if (asJson) {
-  process.stdout.write(JSON.stringify({ at: new Date().toISOString(), gate, rebel, owta, pile, jobs, todo }, null, 2) + '\n');
+  process.stdout.write(JSON.stringify({ at: new Date().toISOString(), gate, rebel, owta, nightly, pile, jobs, todo }, null, 2) + '\n');
   process.exit(0);
 }
 
@@ -202,6 +224,10 @@ if (gate.state !== 'none' && gate.reds.length) {
 L.push(pad('owta', 11) + (owta.state === 'ok'
   ? `上次进化 ${fmtOwta(owta.at)} · ${owta.gain} · ${owta.reached === '是' ? '达到需求' : '未达到'} · 编年史 ${owta.runs} 次`
   : owta.detail));
+L.push(pad('夜测', 11) + (nightly.state === 'ok'
+  ? `${nightly.pass} 通过 / ${nightly.total} 个 · ${(nightly.ms / 1000).toFixed(0)}s · ${nightly.hoursAgo} 小时前`
+    + (nightly.fails.length ? ' · ⚠ 失败 ' + nightly.fails.length + ' 个：' + nightly.fails.join(', ') : '')
+  : nightly.detail));
 L.push(pad('rebellion', 11) + (rebel.state === 'ok'
   ? `${rebel.ammo} 条弹药 · 当前开着 ${rebel.open} / 顶住 ${rebel.heldNow} · 最近 ${String(rebel.lastAt).replace('T', ' ').slice(0, 16)}`
   : rebel.detail));
