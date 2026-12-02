@@ -28,19 +28,17 @@
     {
       "id": "timers",
       "path": "exp/timers/timers.mjs",
-      "summary": "定时器表实现",
+      "summary": "低分辨率定时器：≤1e3ms 走原生，>1e3ms 走 500ms 粒度的 FastTimer",
       "exports": [
         "setTimeout",
         "clearTimeout"
       ],
-      "dependsOn": [
-        "harness"
-      ],
+      "dependsOn": [],
       "status": "pending",
       "oracle": null,
       "note": ""
     }
   ],
   "notes": [],
-  "updatedAt": "2026-12-02T07:58:30.404Z"
+  "updatedAt": "2026-12-02T08:14:26.696Z"
 }
