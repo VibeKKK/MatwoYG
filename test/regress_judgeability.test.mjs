@@ -51,7 +51,6 @@ console.log('[可判性] 空补丁不炸');
 
 console.log('[可判性] 给 readFile 才能认出「改动落在哪个函数里」');
 {
-  // 补丁只改函数体内一行，hunk 头里没有函数名 —— 不读源码认不出，读了才认得出
   const body = [
     '@@ -3,4 +3,5 @@',
     ' const keep = 1;',
@@ -68,6 +67,36 @@ console.log('[可判性] 给 readFile 才能认出「改动落在哪个函数里
   ok('没有源码时认不出（hard）', without.grade === 'hard', JSON.stringify(without));
   ok('给了源码就认出是已导出函数（ok）', withSrc.grade === 'ok', JSON.stringify(withSrc));
   ok('理由点名 idx', /idx/.test(withSrc.reasons.join()), withSrc.reasons.join());
+}
+
+console.log('[可判性] 接缝风险：能判 ≠ 现在就能写测试');
+{
+  const body = [
+    '@@ -3,3 +3,4 @@',
+    '   const blob = read();',
+    '+  const j = parse(blob);',
+    '+  const ok = !!j && j.result;',
+    '   return ok;',
+    '',
+  ].join('\n');
+  const p = patch('lib/buddy.mjs', body);
+  const src = "export async function ask(prompt) {\n  const blob = read();\n  return blob;\n}\n";
+  const r = judgeabilityOf(p, { readFile: () => src });
+  ok('改动全在导出函数体内 → seamRisk 为真', r.seamRisk === true, JSON.stringify(r));
+  ok('理由里点明要重构或走夹具', /接缝风险/.test(r.reasons.join()), r.reasons.join());
+  ok('但分级不被它降级（仍是 ok）', r.grade === 'ok', r.grade);
+
+  const addSrc = "export function helper(x) {\n  return x;\n}\n";
+  const addBody = [
+    '@@ -1,2 +1,4 @@',
+    ' export function helper(x) {',
+    '   return x;',
+    ' }',
+    '+export function seam(x) { return x + 1; }',
+    '',
+  ].join('\n');
+  const r2 = judgeabilityOf(patch('lib/buddy.mjs', addBody), { readFile: () => addSrc });
+  ok('新增导出时不标接缝风险', r2.seamRisk === false, JSON.stringify(r2));
 }
 
 console.log('');
