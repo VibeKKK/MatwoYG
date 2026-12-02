@@ -185,7 +185,17 @@ export async function askCodeBuddy(prompt, opts = {}) {
   }
 
   const blob = (r.out + '\n' + r.err).trim();
-  if (NEED_AUTH.test(blob)) {
+
+  // 2026-12-02 修（P0 · codebuddy 在 fanout 下恒判「未授权」的真因）：
+  // CLI 的 JSON 输出里会把「我们发给它的提示词原文」一并回显（messages 数组），
+  // 而 fanout 的子提示词模板里就带着「未登录」这类示例词 → `NEED_AUTH.test(blob)` 命中，
+  // 一次成功的回答被判成未授权（实测：同一通道直接问「活着」ok=true，走 fanout 恒 ADD 空）。
+  // 判据改成：能拿到 JSON 的 result 文本就以 result 为准，blob 只在「拿不到 result」时才有资格判死。
+  const j = extractJson(r.out);
+  const resultText = j && typeof j.result === 'string' ? j.result.trim() : '';
+  const hasResult = !!resultText;
+
+  if (!hasResult && NEED_AUTH.test(blob)) {
     const e = new Error('codebuddy 未授权：跑一次 cbc 后输入 /login（浏览器点一下即可）');
     e.partial = { ok: false, addedText: '', outputChars: 0 };
     throw e;
@@ -196,13 +206,12 @@ export async function askCodeBuddy(prompt, opts = {}) {
   // 被当成正常产出落盘 —— land 因为「22B < 200B」拦下了这次，但那是运气不是设计：
   // 任何超过 200 字节的错误文案都能一路通过落盘和验收，而验收器只查行数与语法，
   // 查不出「这根本不是代码」。判据必须落在通道层，不能指望下游体积检查。
-  if (isChannelError(blob)) {
+  if (!hasResult && isChannelError(blob)) {
     const e = new Error('codebuddy 通道报错：' + blob.slice(0, 200));
     e.partial = { ok: false, addedText: '', outputChars: 0 };
     throw e;
   }
 
-  const j = extractJson(r.out);
   const text = j
     ? (typeof j.result === 'string' ? j.result : JSON.stringify(j.result ?? j))
     : (r.out.trim() || blob);
@@ -220,11 +229,23 @@ export async function askCodeBuddy(prompt, opts = {}) {
     throw e;
   }
 
+  // 2026-12-02：CLI 的 SessionStart hook 会把「ATW SessionStart」这类横幅追加在答案尾部，
+  // 透传会让上层把横幅当成答案的一部分（实测 addedText = "活着\n\nATW SessionStart"）。
+  // 只剥尾部连续几行里的 hook 横幅，正文一个字不动。
+  const BANNER = /^(?:ATW|SessionStart|SessionEnd|Hook)\b/i;
+  const answer = (() => {
+    const lines = String(text).split(/\r?\n/);
+    // 横幅既可能在前（hook 先打印）也可能在后，两头都剥；正文一行不动。
+    while (lines.length && (!lines[0].trim() || BANNER.test(lines[0].trim()))) lines.shift();
+    while (lines.length && (!lines[lines.length - 1].trim() || BANNER.test(lines[lines.length - 1].trim()))) lines.pop();
+    return lines.join('\n');
+  })();
+
   return {
-    ok: r.code === 0 || !!text,
-    addedText: text,
+    ok: r.code === 0 || !!answer,
+    addedText: answer,
     elapsedMs,
-    outputChars: text.length,
+    outputChars: answer.length,
     cost: j && (j.total_cost_usd != null || j.cost_usd != null) ? { estUsd: j.total_cost_usd ?? j.cost_usd } : null,
     usage: j && j.usage ? { in: j.usage.input_tokens, out: j.usage.output_tokens } : null,
     sessionId: j && j.session_id,
