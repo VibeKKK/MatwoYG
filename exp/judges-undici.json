@@ -1,0 +1,129 @@
+{
+  "ok": true,
+  "contract": "atwo-judge-harvest/1",
+  "repo": "D:\\ai project\\ai team work\\_external\\undici",
+  "scanned": 7,
+  "judged": {
+    "green": 0,
+    "red": 6,
+    "needsEnv": 0,
+    "broken": 1
+  },
+  "usable": [],
+  "unusable": [
+    {
+      "file": "test/fuzzing/fuzzing.test.js",
+      "verdict": "broken",
+      "pass": null,
+      "fail": null,
+      "ms": 25020,
+      "why": ""
+    },
+    {
+      "file": "test/jest/instanceof-error.test.js",
+      "verdict": "red",
+      "pass": 0,
+      "fail": 1,
+      "ms": 139,
+      "why": "Error: jest is not defined"
+    },
+    {
+      "file": "test/jest/issue-1757.test.js",
+      "verdict": "red",
+      "pass": 0,
+      "fail": 1,
+      "ms": 229,
+      "why": "Error: it is not defined"
+    },
+    {
+      "file": "test/jest/mock-agent.test.js",
+      "verdict": "red",
+      "pass": 0,
+      "fail": 1,
+      "ms": 223,
+      "why": "Error: describe is not defined"
+    },
+    {
+      "file": "test/jest/mock-scope.test.js",
+      "verdict": "red",
+      "pass": 0,
+      "fail": 1,
+      "ms": 225,
+      "why": "Error: afterAll is not defined"
+    },
+    {
+      "file": "test/jest/parser-timeout.test.js",
+      "verdict": "red",
+      "pass": 0,
+      "fail": 1,
+      "ms": 153,
+      "why": "Error: describe is not defined"
+    },
+    {
+      "file": "test/jest/util-timers.test.js",
+      "verdict": "red",
+      "pass": 0,
+      "fail": 1,
+      "ms": 134,
+      "why": "Error: describe is not defined"
+    }
+  ],
+  "rows": [
+    {
+      "file": "test/fuzzing/fuzzing.test.js",
+      "verdict": "broken",
+      "pass": null,
+      "fail": null,
+      "ms": 25020,
+      "why": ""
+    },
+    {
+      "file": "test/jest/instanceof-error.test.js",
+      "verdict": "red",
+      "pass": 0,
+      "fail": 1,
+      "ms": 139,
+      "why": "Error: jest is not defined"
+    },
+    {
+      "file": "test/jest/issue-1757.test.js",
+      "verdict": "red",
+      "pass": 0,
+      "fail": 1,
+      "ms": 229,
+      "why": "Error: it is not defined"
+    },
+    {
+      "file": "test/jest/mock-agent.test.js",
+      "verdict": "red",
+      "pass": 0,
+      "fail": 1,
+      "ms": 223,
+      "why": "Error: describe is not defined"
+    },
+    {
+      "file": "test/jest/mock-scope.test.js",
+      "verdict": "red",
+      "pass": 0,
+      "fail": 1,
+      "ms": 225,
+      "why": "Error: afterAll is not defined"
+    },
+    {
+      "file": "test/jest/parser-timeout.test.js",
+      "verdict": "red",
+      "pass": 0,
+      "fail": 1,
+      "ms": 153,
+      "why": "Error: describe is not defined"
+    },
+    {
+      "file": "test/jest/util-timers.test.js",
+      "verdict": "red",
+      "pass": 0,
+      "fail": 1,
+      "ms": 134,
+      "why": "Error: describe is not defined"
+    }
+  ]
+}
