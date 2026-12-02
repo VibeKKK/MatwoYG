@@ -34,11 +34,22 @@
         "clearTimeout"
       ],
       "dependsOn": [],
-      "status": "pending",
-      "oracle": null,
-      "note": ""
+      "status": "done",
+      "oracle": {
+        "files": [
+          "_external/undici/test/timers.js"
+        ],
+        "asserts": 14,
+        "score": "14/14",
+        "measuredAt": "2026-12-02T08:20:32.183Z",
+        "harness": "exp/timers/harness.mjs",
+        "impl": "exp/timers/timers.mjs",
+        "lines": 148
+      },
+      "note": "",
+      "changedAt": "2026-12-02T08:20:32.106Z"
     }
   ],
   "notes": [],
-  "updatedAt": "2026-12-02T08:14:26.696Z"
+  "updatedAt": "2026-12-02T08:20:32.107Z"
 }

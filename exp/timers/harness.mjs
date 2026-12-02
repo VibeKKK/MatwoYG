@@ -45,7 +45,7 @@ module.exports = { setTimeout: setTimeoutStub, clearTimeout: clearTimeoutStub }
 
 function parseArgs(argv) {
   const arg = (n, d = '') => { const i = argv.indexOf(n); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
-  return { impl: arg('--impl'), stub: argv.includes('--stub'), json: argv.includes('--json'), keep: argv.includes('--keep') };
+  return { impl: arg('--impl'), stub: argv.includes('--stub'), json: argv.includes('--json'), keep: argv.includes('--keep'), raw: argv.includes('--raw') };
 }
 
 /** 在临时目录里搭出 undici 的最小目录形状，只替换 lib/util/timers.js。 */
@@ -98,6 +98,7 @@ try {
     console.log('被测：' + label);
     console.log('结果：' + pass + '/' + total + ' 通过（' + Math.round((pass / total) * 100) + '%）' + (r.ok ? ' · 全绿' : ''));
     if (r.failed && r.failed.length) { console.log('红的：'); for (const f of r.failed) console.log('  ✗ ' + f); }
+    if (args.raw) console.log(r.raw);
   }
   if (!args.keep && dir) fs.rmSync(dir, { recursive: true, force: true });
   process.exit(r.ok ? 0 : 4);

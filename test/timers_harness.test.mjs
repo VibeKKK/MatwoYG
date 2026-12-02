@@ -31,6 +31,13 @@ console.log('[夹具] 参考实现必须满分（否则尺子本身坏了）');
   ok('全绿时 ok=true', !!r && r.ok === true);
 }
 
+console.log('[复刻] 我们自己的实现必须满分（回归闸）');
+{
+  const impl = path.resolve(process.cwd(), 'exp', 'timers', 'timers.mjs');
+  const r = run(['--impl', impl]);
+  ok('exp/timers/timers.mjs 14/14', r && r.pass === 14, r && JSON.stringify({ pass: r.pass, failed: r.failed }));
+}
+
 console.log('');
 console.log(pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);
