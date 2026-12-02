@@ -1,10 +1,13 @@
 // test/regress_live.test.mjs —— 「从 git 历史造判官」这条生产线本身要有回归闸。
 //
-// 它验的不是某个业务函数，而是：拿一个真实 fix commit，能不能自动证明
+// 它验的不是某个业务函数，而是：拿真实 fix commit，能不能自动证明
 // 「红 → 绿 → 把修复反向变异回去又红」。
-// 靶子固定为 dd947f3f（fix(labelizer): 按快照核行号）—— 那是真逻辑修复，不是文案。
+// 三个靶子都是真逻辑修复（不是改文案）：
+//   dd947f3f 按快照核行号（candidates 的 readBase）
+//   3ccc5811 授权书 until 真的拦（新增 isExpired）
+//   2a316a5d 实验仓不进 basename 索引（skip 集合加 quarry/owta/.arena）
 //
-// 慢（要建两棵 git worktree），全量里按独占串行跑。
+// 慢（每条要建两棵 git worktree），全量里按独占串行跑。
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -15,12 +18,17 @@ const ok = (n, c, d) => { if (c) { pass += 1; console.log('  ✓ ' + n); } else 
 
 const ROOT = process.cwd();
 const driver = path.join(ROOT, 'exp', 'regress', 'run.mjs');
-const cand = 'exp/regress/cand_labelizer_readbase.test.mjs';
-const sha = 'dd947f3f';
 
-console.log('[regress] 生产线自检（真 commit · 真 worktree）');
-{
-  ok('驱动器与候选判官都在', fs.existsSync(driver) && fs.existsSync(path.join(ROOT, cand)));
+const TARGETS = [
+  ['dd947f3f', 'exp/regress/cand_labelizer_readbase.test.mjs'],
+  ['3ccc5811', 'exp/regress/cand_grants_expired.test.mjs'],
+  ['2a316a5d', 'exp/regress/cand_index_fixture.test.mjs'],
+];
+
+console.log('[regress] 生产线自检（3 条真 commit · 真 worktree）');
+for (const [sha, cand] of TARGETS) {
+  console.log('  · ' + sha);
+  ok(sha + ' 驱动器与候选判官都在', fs.existsSync(driver) && fs.existsSync(path.join(ROOT, cand)));
 
   let out = '';
   let code = 0;
@@ -33,12 +41,15 @@ console.log('[regress] 生产线自检（真 commit · 真 worktree）');
     out = String((e && (e.stdout || '')) || '');
   }
 
-  ok('退出码 0（verified）', code === 0, 'code=' + code + ' out=' + out.slice(0, 240));
-  ok('坏版本红', /bad\s+红/.test(out), out.slice(0, 200));
-  ok('好版本绿', /good\s+绿/.test(out), out.slice(0, 200));
-  ok('反向变异做得成', /mutate\s+ok/.test(out), out.slice(0, 200));
-  ok('变异后必须再红（挡作弊测试）', /mutant\s+红/.test(out), out.slice(0, 200));
-  ok('结论是 verified', /结论\s+verified/.test(out), out.slice(0, 200));
+  const has = (re) => re.test(out);
+  ok(sha + ' 退出码 0（verified）', code === 0, 'code=' + code + ' ' + out.slice(0, 200));
+  ok(
+    sha + ' 四关齐全（bad 红 / good 绿 / mutate ok / mutant 红）',
+    has(/bad\s+红/) && has(/good\s+绿/) && has(/mutate\s+ok/) && has(/mutant\s+红/),
+    out.slice(0, 240),
+  );
+  ok(sha + ' 两次一致', has(/稳定\s+两次一致/), out.slice(0, 240));
+  ok(sha + ' 结论 verified', has(/结论\s+verified/), out.slice(0, 240));
 }
 
 console.log('');
