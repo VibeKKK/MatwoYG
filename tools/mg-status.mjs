@@ -110,6 +110,11 @@ function readRebel() {
     heldNow: held.length,
     openHoles: holes.map((r) => ({ id: r.id, target: r.target, evidence: r.evidence })),
     lastAt: recs[recs.length - 1].at || null,
+    hoursAgo: (() => {
+      const last = recs[recs.length - 1].at;
+      const t = last ? Date.parse(last) : NaN;
+      return Number.isFinite(t) ? Math.round((Date.now() - t) / 360000) / 10 : null;
+    })(),
   };
 }
 
@@ -200,6 +205,12 @@ L.push(pad('owta', 11) + (owta.state === 'ok'
 L.push(pad('rebellion', 11) + (rebel.state === 'ok'
   ? `${rebel.ammo} 条弹药 · 当前开着 ${rebel.open} / 顶住 ${rebel.heldNow} · 最近 ${String(rebel.lastAt).replace('T', ' ').slice(0, 16)}`
   : rebel.detail));
+if (rebel.state === 'ok' && rebel.openHoles.length) {
+  const ago = rebel.hoursAgo == null ? '' : ' · 上次探测 ' + rebel.hoursAgo + ' 小时前';
+  L.push(pad('', 11) + '⚠ ' + rebel.openHoles.length + ' 条洞开着，闸门不会因此变红' + ago);
+  for (const h of rebel.openHoles) L.push(pad('', 15) + h.id);
+  L.push(pad('', 15) + '→ mg attack probe 重打一遍；修一条少一条');
+}
 L.push(pad('堆积', 11) + `产物 ${pile.fanout} 批 · 收件箱 ${pile.inbox} · 信箱 ${pile.mailbox}`);
 if (jobs.unseen > 0) L.push(pad('未收', 11) + `${jobs.unseen} 条结果没收 · 最早 ${fmtIso(jobs.oldestEndedAt)}`);
 if (todo.length) {

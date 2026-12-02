@@ -83,5 +83,23 @@ const ok = (c, m) => { if (c) pass += 1; else { fail += 1; console.log('  ✗ ' 
   const p2 = judgePrompt('diff 行', 'assert 1', 'abcdef123456');
   ok(p2.includes('这次没给'), '没给文件时要明说，不能让判官以为没改文件');
 }
+{
+  // 机器三判据：外部 PR 实测发现判官会凭印象否认机器跑出来的梯度
+  // （deepseek 说「输入是已 resolve 的 promise」而机器坏树确实红），所以事实必须摆在判官面前。
+  const facts = [
+    { step: 'bad', pass: false },
+    { step: 'good', pass: true },
+    { step: 'mutate', ok: true },
+    { step: 'mutant', pass: false },
+  ];
+  const p = judgePrompt('diff', 'assert 1', 'abc12345', { facts });
+  ok(p.includes('机器三判据的实测结果'), '有事实时必须出现这一节');
+  ok(p.includes('跑出来的'), '要写明这是实测不是推断');
+  ok(p.includes('坏树（修复前）跑测试：红'), '坏树红要如实翻出来，实得：' + p.split('\n').filter((x) => x.includes('坏树')).join(' | '));
+  ok(p.includes('变异后（等于修复前）再跑：红'), '变异后那一步也要翻译');
+  const p2 = judgePrompt('diff', 'assert 1', 'abc12345');
+  ok(!p2.includes('机器三判据的实测结果'), '没给事实时不许凭空出现这一节');
+  ok(!p2.includes('undefined'), '事实缺字段时不许打出 undefined');
+}
 console.log('judge_agree: ' + pass + ' 通过 / ' + fail + ' 失败');
 if (fail) process.exit(1);

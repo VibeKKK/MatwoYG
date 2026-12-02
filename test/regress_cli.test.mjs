@@ -116,6 +116,25 @@ fs.writeFileSync(sensor, [
   ok(r.status === 2, '缺参数必须 exit 2（用法错），实得 ' + r.status);
 }
 
+// 2.5 两个不联网的解析器：--samples 的语义、判官上下文文件的筛选
+{
+  const { pickSampleFiles, pickContextFiles } = await import('../lib/regress-cli.mjs');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'rg-samples-'));
+  for (const n of ['filled-aaaa.mjs', 'filled-bbbb.mjs', 'filled-cccc.mjs']) fs.writeFileSync(path.join(d, n), 'x', 'utf8');
+  ok(pickSampleFiles(d, '2', 6).length === 2, '--samples 2 要取两条样本（以前被当 sha 片段，一条都取不到）');
+  ok(pickSampleFiles(d, '', 2).length === 2, '--limit 2 也要生效');
+  ok(pickSampleFiles(d, 'bbbb', 6).length === 1, '--samples 给 sha 片段时仍然只挑那条');
+  ok(pickSampleFiles(path.join(d, 'nope'), '1', 6).length === 0, '目录不存在时返回空而不是抛错');
+  fs.rmSync(d, { recursive: true, force: true });
+  const names = ['index.js', 'test.js', 'readme.md', 'docs/x.mjs', 'src/a.mjs', 'lib/b.test.mjs', 'lib/c.mjs'];
+  const picked = pickContextFiles(names.join(String.fromCharCode(10)));
+  ok(picked.includes('index.js'), '外部仓库的 index.js 必须被选中（原来写死 lib/ 前缀，一个都选不到）');
+  ok(picked.includes('src/a.mjs'), 'src/ 下的源码也要选');
+  ok(!picked.includes('test.js') && !picked.includes('lib/b.test.mjs'), '测试文件不许当判据来源');
+  ok(!picked.includes('docs/x.mjs'), '文档目录下的文件不许当判据来源');
+  ok(pickContextFiles('').length === 0, '空输入返回空数组');
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 fs.rmSync(box, { recursive: true, force: true });
 
