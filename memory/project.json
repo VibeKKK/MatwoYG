@@ -11,9 +11,19 @@
         "runTimersSuite"
       ],
       "dependsOn": [],
-      "status": "pending",
-      "oracle": null,
-      "note": ""
+      "status": "done",
+      "oracle": {
+        "files": [
+          "_external/undici/test/timers.js"
+        ],
+        "asserts": 14,
+        "ref": "14/14",
+        "stub": "0/14",
+        "measuredAt": "2026-12-02T07:58:30.478Z",
+        "harness": "exp/timers/harness.mjs"
+      },
+      "note": "",
+      "changedAt": "2026-12-02T07:58:30.403Z"
     },
     {
       "id": "timers",
@@ -32,5 +42,5 @@
     }
   ],
   "notes": [],
-  "updatedAt": "2026-12-02T07:45:50.363Z"
+  "updatedAt": "2026-12-02T07:58:30.404Z"
 }
