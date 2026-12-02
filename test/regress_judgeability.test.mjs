@@ -48,6 +48,28 @@ console.log('[可判性] 空补丁不炸');
   ok('formatJudgeability 能印', /跳过/.test(formatJudgeability(r)), formatJudgeability(r));
 }
 
+
+console.log('[可判性] 给 readFile 才能认出「改动落在哪个函数里」');
+{
+  // 补丁只改函数体内一行，hunk 头里没有函数名 —— 不读源码认不出，读了才认得出
+  const body = [
+    '@@ -3,4 +3,5 @@',
+    ' const keep = 1;',
+    "-  const skip = new Set(['a']);",
+    "+  const skip = new Set(['a', 'quarry']);",
+    '   return skip;',
+    ' }',
+    '',
+  ].join('\n');
+  const p = patch('lib/idx.mjs', body);
+  const src = "export function idx(cwd) {\n  const skip = new Set(['a']);\n  return skip;\n}\n";
+  const without = judgeabilityOf(p);
+  const withSrc = judgeabilityOf(p, { readFile: () => src });
+  ok('没有源码时认不出（hard）', without.grade === 'hard', JSON.stringify(without));
+  ok('给了源码就认出是已导出函数（ok）', withSrc.grade === 'ok', JSON.stringify(withSrc));
+  ok('理由点名 idx', /idx/.test(withSrc.reasons.join()), withSrc.reasons.join());
+}
+
 console.log('');
 console.log(pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);
