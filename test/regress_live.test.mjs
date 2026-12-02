@@ -23,9 +23,11 @@ const TARGETS = [
   ['dd947f3f', 'exp/regress/cand_labelizer_readbase.test.mjs'],
   ['3ccc5811', 'exp/regress/cand_grants_expired.test.mjs'],
   ['2a316a5d', 'exp/regress/cand_index_fixture.test.mjs'],
+  // 第二形态：修复没留下可 import 的接缝，就驱动命令行测「用户可见的效果」
+  ['6403f354', 'exp/regress/cand_gate_gatelog.test.mjs'],
 ];
 
-console.log('[regress] 生产线自检（3 条真 commit · 真 worktree）');
+console.log('[regress] 生产线自检（4 条真 commit · 真 worktree）');
 for (const [sha, cand] of TARGETS) {
   console.log('  · ' + sha);
   ok(sha + ' 驱动器与候选判官都在', fs.existsSync(driver) && fs.existsSync(path.join(ROOT, cand)));
