@@ -132,7 +132,9 @@ function runOnce(f) {
         ...process.env,
         TEST_ALL_DEPTH: String(DEPTH + 1),
         ATWO_COST: '0',
-        ATWO_REPUTATION_PATH: path.join(os.tmpdir(), 'atwo-rep-test-' + process.pid + '-' + DEPTH + '.jsonl'),
+        // 每个测试文件一个账本：只带 pid+DEPTH 时，同一层的多个文件会共用一个文件，
+        // 并行时互相把计数写花（2026-12-03 实测 reputation.test.mjs 期望 2 读到 6）。
+        ATWO_REPUTATION_PATH: path.join(os.tmpdir(), 'atwo-rep-test-' + process.pid + '-' + DEPTH + '-' + f.replace(/[^A-Za-z0-9]/g, '_') + '.jsonl'),
       },
       windowsHide: true,
     });

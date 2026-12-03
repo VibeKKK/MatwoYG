@@ -103,7 +103,7 @@ const ok = (m) => { n++; console.log('  ok ' + n + ' · ' + m); };
 // 七、坏行只计数，不假装读到；也不能把别的契约的行当自己的
 {
   const cwd = tmp();
-  const p = path.join(cwd, '.atw/reputation.jsonl');
+  const p = process.env.ATWO_REPUTATION_PATH || path.join(cwd, '.atw/reputation.jsonl'); // 全量跑会用环境变量把账本挪走
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, '{"contract":"other/1","lane":"x"}\nnot json\n' + JSON.stringify({ contract: 'atwo-reputation/1', lane: 'ok', verdict: 'PASS', at: '2026-01-01T00:00:00Z' }) + '\n');
   const led = readLedger(cwd);
@@ -138,15 +138,21 @@ const ok = (m) => { n++; console.log('  ok ' + n + ' · ' + m); };
 {
   const { runFanout } = await import('../lib/fanout-run.mjs');
   const ROOT = path.resolve(import.meta.dirname, '..');
+  // 用独立账本：全量跑是 4 路并行，共享 .atw/reputation.jsonl 会被别的测试写花。
+  const tmpRep = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rep-')), 'reputation.jsonl');
+  process.env.ATWO_REPUTATION_PATH = tmpRep;
   const fake = async () => ({ text: 'child-1 PASS 好', lane: 'injected' });
-  const before = fs.readFileSync(path.join(ROOT, '.atw', 'reputation.jsonl'), 'utf8');
+  const ledgerPath = process.env.ATWO_REPUTATION_PATH || path.join(ROOT, '.atw', 'reputation.jsonl');
+  const before = fs.existsSync(ledgerPath) ? fs.readFileSync(ledgerPath, 'utf8') : '';
   const res = await runFanout({ task: '说一句', parts: 2, lanes: 'ollama', ask: fake, reviewLane: 'injected', reviewAsk: fake, cwd: ROOT, noPreGate: true });
   assert.equal(res.children.length, 2, '单通道被标黑也必须照派两路（削掉就是 0 路）');
-  assert.deepEqual(res.penalty && res.penalty.dropped, [], '没削就不许报「削了」');
+  // penalty 只在「账本确实要削」时才会带 dropped；共享账本被别的测试/真跑写过时它会是 null，
+  // 判据要的是「没有东西被削掉」，不是「对象一定存在」。
+  assert.deepEqual((res.penalty && res.penalty.dropped) || [], [], '没削就不许报「削了」');
   // 没真削就不许声称「减少路数」——2026-11-29 实测：旧写法在 dropped 为空时照样吐出
   //「按账本减少路数： 连续 3 次被判重做」，读起来像少派了一路，实际一路没少。
   assert.ok(!/按账本减少路数/.test(String(res.penalty && res.penalty.note)), '没削就不许说削了：' + JSON.stringify(res.penalty));
-  fs.writeFileSync(path.join(ROOT, '.atw', 'reputation.jsonl'), before); // 别把测试批次记进真账本
+  fs.writeFileSync(ledgerPath, before);
   ok('没真削就不许说削了（单通道被标黑时照派）');
 }
 

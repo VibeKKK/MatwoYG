@@ -14,6 +14,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+// 注意：limit 是「往回扫多少个 commit」，不是「最多出几条候选」——40 只能扫出 2 条。
 import { scanGitHistory, judgeabilityOf } from '../../lib/regress.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -25,7 +26,7 @@ const arg = (name, dflt = '') => {
 };
 
 const git = (args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
-const limit = Number(arg('--limit', '80')) || 80;
+const limit = Number(arg('--limit', '200')) || 200;
 
 // 已有候选测试的 sha：从 exp/regress/auto.mjs 的 KNOWN 与文件名都能看出来，
 // 这里用最笨也最准的办法 —— 读 auto.mjs 里的 sha 列表。
