@@ -20,6 +20,7 @@ const ROOT = process.cwd();
 const driver = path.join(ROOT, 'exp', 'regress', 'run.mjs');
 
 const TARGETS = [
+  ['782fa79f', 'exp/regress/cand_fanout_dryrun_review.test.mjs'],
   ['dd947f3f', 'exp/regress/cand_labelizer_readbase.test.mjs'],
   ['3ccc5811', 'exp/regress/cand_grants_expired.test.mjs'],
   ['2a316a5d', 'exp/regress/cand_index_fixture.test.mjs'],
