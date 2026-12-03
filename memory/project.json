@@ -61,8 +61,25 @@
       "oracle": null,
       "note": "",
       "changedAt": "2026-12-03T08:09:38.765Z"
+    },
+    {
+      "id": "nanoid",
+      "path": "exp/nanoid/index.js",
+      "summary": "nanoid 核心从零写（Node/浏览器/不安全三态），判官是 nanoid 作者自己的 43 条测试",
+      "exports": [
+        "nanoid",
+        "customAlphabet",
+        "customRandom",
+        "random",
+        "urlAlphabet"
+      ],
+      "dependsOn": [],
+      "status": "done",
+      "oracle": null,
+      "note": "",
+      "changedAt": "2026-12-03T08:31:54.097Z"
     }
   ],
   "notes": [],
-  "updatedAt": "2026-12-03T08:20:21.971Z"
+  "updatedAt": "2026-12-03T08:31:54.098Z"
 }
