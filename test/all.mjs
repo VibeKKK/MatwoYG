@@ -41,6 +41,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -122,7 +123,17 @@ function runOnce(f) {
       stdio: ['ignore', 'pipe', 'pipe'],
       // ATWO_COST=0：测试里的注入 ask 是假通道，跑一次全量就会往真账本写几百条假调用。
       // 记账是给主路径用的，测试不该动钱账（2026-11-21 实测污染 204 条）。
-      env: { ...process.env, TEST_ALL_DEPTH: String(DEPTH + 1), ATWO_COST: '0' },
+      // ATWO_REPUTATION_PATH：同一个道理，通道信誉账本也不能被测试写。
+      // 2026-12-03 查到 .atw/reputation.jsonl 里 273 行有 178 行是 test/fanout_review_lane.test.mjs
+      // 写的（它造临时产物目录，但 fanout 内部调 recordFanout 用的是 process.cwd()），
+      // 结果把真实通道 codebuddy 的 streak 刷到 3+，fanout 按账本把它削路。
+      // 每个测试给一个独立临时文件，怎么写都碰不到仓库根的那份。
+      env: {
+        ...process.env,
+        TEST_ALL_DEPTH: String(DEPTH + 1),
+        ATWO_COST: '0',
+        ATWO_REPUTATION_PATH: path.join(os.tmpdir(), 'atwo-rep-test-' + process.pid + '-' + DEPTH + '.jsonl'),
+      },
       windowsHide: true,
     });
     const timer = setTimeout(() => {
