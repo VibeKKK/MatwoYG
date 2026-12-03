@@ -29,10 +29,10 @@ t('GUI 通道 parallel 恒为 1（单窗口独占）', () => {
   for (const id of ['trae', 'workbuddy', 'doubao']) assert.equal(LANE_DEFS[id].parallel, 1, id);
 });
 
-t('单通道拐点 6 / 编队总上限 14', () => {
-  assert.equal(MAX_PARTS, 6);
+t('单通道拐点 8 / 编队总上限 14', () => {
+  assert.equal(MAX_PARTS, 8);
   assert.equal(MAX_TOTAL_PARTS, 14);
-  assert.equal(clampParts(99), 6);
+  assert.equal(clampParts(99), 8);
   assert.equal(clampFanoutParts(99), 14);
   assert.equal(clampFanoutParts(0), 1);
 });

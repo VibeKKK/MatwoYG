@@ -31,7 +31,11 @@ assert.match(G.resolve({ verb: 'patch', lane: 'ollama', write: true }, g).reason
 assert.match(G.resolve({ verb: 'fanout', lane: 'ollama', run: true }, g).reason, /没有执行权限/);
 
 // ── 三态：成本 ──
-const cost = G.resolve({ verb: 'fanout', lane: 'ollama', costToday: 0.9, estimateUsd: 0.3 }, g);
+// 2026-12-03：钱的闸门只管花钱的通道 —— ollama 是 free，/usr/bin/bash 调用不该被拦（lib/grants.mjs:38 的实测记录）。
+// 所以「超上限」必须拿付费通道验，否则测的是已经有意改掉的行为。
+const gPaid = JSON.parse(JSON.stringify(g));
+gPaid.defaults.lanes = ['deepseek'];
+const cost = G.resolve({ verb: 'fanout', lane: 'deepseek', costToday: 0.9, estimateUsd: 0.3 }, gPaid);
 assert.equal(cost.verdict, G.VERDICT.ask);
 assert.match(cost.reason, /超过上限/);
 
@@ -92,7 +96,10 @@ const sp = IO.spentToday(dir, now);
 assert.ok(Math.abs(sp.usd - 0.75) < 1e-9, '只算今天（+8 时区），实际 ' + sp.usd);
 assert.equal(sp.calls, 2);
 const chk = IO.check(dir, { verb: 'fanout', lane: 'ollama', parts: 2, estimateUsd: 0.5 }, { now });
-assert.equal(chk.verdict, G.VERDICT.ask, '默认上限 $1，0.75+0.5 超了');
+// ollama 是 free 通道：钱的闸门不管它（lib/grants.mjs:38 实测「$0 调用也被拦」是 bug）。
+// 「超上限要拦」由上面用付费通道那条断言覆盖。
+assert.equal(chk.verdict, G.VERDICT.allow, '免费通道不设钱的闸门');
+assert.match(String(chk.reason), /不花钱|不管/, String(chk.reason));
 fs.rmSync(dir, { recursive: true, force: true });
 
 // ── 源码守卫：纯函数层不许碰盘/时间/随机 ──

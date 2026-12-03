@@ -90,7 +90,7 @@ it('并发上限钳在实测拐点内（' + MAX_PARTS + '）', () => {
   assert.equal(clampParts(0), 1);
   assert.equal(clampParts(3), 3);
   assert.equal(clampParts(12), MAX_PARTS);
-  assert.equal(clampParts('7'), MAX_PARTS);
+  assert.equal(clampParts('99'), MAX_PARTS);
 });
 
 it('落盘后有父记录 + 每个子会话一个文件', () => {

@@ -49,9 +49,10 @@ fs.writeFileSync(path.join(dir, 'memory', 'cost.jsonl'),
   JSON.stringify({ startedAt: '2026-11-23T11:00:00.000Z', usd: 0.5 }) + String.fromCharCode(10), 'utf8');
 const cost = GD.guard(dir, { verb: 'fanout', lane: 'ollama', parts: 1 }, { now: '2026-11-23T12:00:00.000Z' });
 assert.ok(Math.abs(cost.spent - 0.9) < 1e-9, '今日已花应算出 0.9，实际 ' + cost.spent);
+// 2026-12-03：ollama 是 free 通道 —— 钱的闸门不管它（$0 调用被拦是 lib/grants.mjs:38 记过的 bug）。
+// 「超上限要拦」由 test/grants.test.mjs 用付费通道验。
 const costOver = GD.guard(dir, { verb: 'fanout', lane: 'ollama', parts: 1, estimateUsd: 0.5 }, { now: '2026-11-23T12:00:00.000Z' });
-assert.equal(costOver.ok, false, '0.9 + 0.5 超默认上限 $1');
-assert.match(costOver.reason, /超过上限/);
+assert.equal(costOver.ok, true, '免费通道不被钱的闸门拦');
 
 // ── 全局开关 ──
 process.env.ATWO_GRANT = '0';
