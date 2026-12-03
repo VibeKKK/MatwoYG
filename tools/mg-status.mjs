@@ -57,32 +57,45 @@ const dur = (ms) => (ms >= 60000 ? (ms / 60000).toFixed(1) + ' 分钟' : (ms / 1
 function readGate() {
   const p = path.join(REPO, '.atw', 'gate.log');
   if (!fs.existsSync(p)) return { state: 'none', detail: '没跑过闸门（.atw/gate.log 不存在）' };
-  const lines = fs.readFileSync(p, 'utf8').split('\n');
-  let idx = -1;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (/^闸门 /.test(lines[i])) { idx = i; break; }
+  const lines = fs.readFileSync(p, 'utf8').split(/\r?\n/);
+  const blocks = [];
+  let cur = [];
+  for (const line of lines) {
+    if (line.trim() === '') {
+      if (cur.length) { blocks.push(cur); cur = []; }
+    } else {
+      cur.push(line);
+    }
   }
-  if (idx < 0) return { state: 'none', detail: '日志里没有闸门记录' };
-  const head = lines[idx];
+  if (cur.length) blocks.push(cur);
+  let block = null;
+  for (const b of blocks) if (/^闸门 /.test(b[0])) block = b;
+  if (!block) return { state: 'none', detail: '日志里没有闸门记录' };
+  const head = block[0];
+  const stepLines = block.slice(1);
   const ok = head.includes('✓');
-  const num = (re) => (head.match(re) || [])[1] || '0';
-  const green = num(/(\d+)\s*绿/);
-  const red = num(/(\d+)\s*红/);
-  const skip = num(/(\d+)\s*跳过/);
-  const ms = num(/·\s*(\d+)ms/);
+  const countStep = (mark) => stepLines.filter((l) => l.startsWith('  ' + mark)).length;
+  const inHead = (re) => {
+    const m = head.match(re);
+    return m ? Number(m[1]) : null;
+  };
+  const green = ok ? (inHead(/(\d+)\s*绿/) ?? countStep('✓')) : countStep('✓');
+  const red = ok ? (inHead(/(\d+)\s*红/) ?? countStep('✗')) : countStep('✗');
+  const skip = ok ? (inHead(/(\d+)\s*跳过/) ?? countStep('–')) : countStep('–');
+  const ms = inHead(/·\s*(\d+)ms/) ?? 0;
   const reds = [];
-  for (let i = idx + 1; i < lines.length && i < idx + 24; i++) {
-    const m = lines[i].match(/^\s*✗\s+(\S+)\s+(\d+)ms\s*(.*)$/);
+  for (const line of stepLines) {
+    const m = line.match(/^\s*✗\s+(\S+)\s+(\d+)ms\s*(.*)$/);
     if (m) reds.push({ step: m[1], ms: Number(m[2]), detail: m[3].trim() });
   }
   const skipped = [];
-  for (let i = idx + 1; i < lines.length && i < idx + 24; i++) {
-    const m = lines[i].match(/^\s*–\s+(\S+)\s+\d+ms\s*(.*)$/);
+  for (const line of stepLines) {
+    const m = line.match(/^\s*–\s+(\S+)\s+\d+ms\s*(.*)$/);
     if (m) skipped.push({ step: m[1], detail: m[2].trim() });
   }
   return {
     state: ok ? 'green' : 'red',
-    green: Number(green), red: Number(red), skip: Number(skip), ms: Number(ms),
+    green, red, skip, ms,
     at: fs.statSync(p).mtime.toISOString(), reds, skipped,
   };
 }
