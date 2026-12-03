@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildChildPrompt } from '../lib/fanout.mjs';
+import { runFanout } from '../lib/fanout-run.mjs';
 import { saveProject, emptyProject, addModule, setStatus } from '../lib/projectmem.mjs';
 
 const has = (s, sub) => String(s).includes(sub);
@@ -48,4 +49,21 @@ test('真的从 memory/project.json 读出简报（端到端，用自己的临�
   const p = buildChildPrompt('t', 0, 1, '', undefined, 'harness 已完成：runHarness');
   assert.equal(has(p, 'runHarness'), true);
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('runFanout 真跑一回合：子会话收到的提示词里带着本仓契约', async () => {
+  // 这条是接线测试，不是拼字符串测试：上一版把 opts.projectBrief 写进了没有 opts 的函数里，
+  // 12 个 fanout 测试同时红、报错却指向 deadline 断言 —— 只有真跑一次才看得见。
+  let seen = '';
+  await runFanout({
+    task: '只回两个字：活着',
+    parts: 1,
+    noPenalty: true,
+    deadlineMs: 8000,
+    ask: (prompt) => {
+      seen = String(prompt);
+      return { ok: true, addedText: 'ANSWER: 活着\nEVIDENCE: lib/fanout.mjs:96\nFALSIFY: 我赌第六参没接上' };
+    },
+  });
+  assert.equal(has(seen, '这个仓库已经定了什么'), true, '提示词里没有契约段');
 });
