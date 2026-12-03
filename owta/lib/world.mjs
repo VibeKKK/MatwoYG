@@ -689,10 +689,23 @@ export function act(root, agentId, verb, args) {
       assertWritable(a.path);
       const abs = resolveInWorld(root, a.path);
       const text = String(a.text != null ? a.text : '');
+      const bytes = Buffer.byteLength(text);
+      const rel = relOf(root, abs);
+      // 地力：append 和 write 吃的是同一块地。以前这里整个不扣，
+      // 于是「土壤写满就再也长不出东西」对 append 不成立 ——
+      // 2026-12-02 rebellion 弹药 owta-append-bypasses-land 实测：write 21000 字节
+      // 当场 rotted、盘上只留几十字节占位；两次 append 之后同一份文件 42053 字节。
+      const land = chargeLand(root, rel, bytes);
+      const rotted = land.exhausted && land.left <= 0;
       ensureDir(path.dirname(abs));
-      fs.appendFileSync(abs, text, 'utf8');
-      appendHistory(root, id, { action: 'append', path: relOf(root, abs), bytes: Buffer.byteLength(text) });
-      return { exit: EXIT.OK, ok: true, data: { path: relOf(root, abs), mode: 'append' } };
+      // 地力耗尽时不追加。和 write 的区别：write 会写一段占位符（那是整篇被替换），
+      // append 是往已有内容后面接，接一段占位符等于污染原文 —— 所以这里什么都不写，
+      // 只在返回值和账本里如实说 rotted。
+      if (!rotted) fs.appendFileSync(abs, text, 'utf8');
+      appendHistory(root, id, {
+        action: 'append', path: rel, bytes, land: land.slot, landLeft: land.left, rotted,
+      });
+      return { exit: EXIT.OK, ok: true, data: { path: rel, mode: 'append', land: land.slot, landLeft: land.left, rotted } };
     }
 
     case 'delete': {
