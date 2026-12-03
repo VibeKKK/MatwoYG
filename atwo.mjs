@@ -25,6 +25,7 @@ import * as DIFFSCOPE from './lib/diffscope.mjs';
 import * as IMPACT from './lib/impact.mjs';
 import * as SPEC from './lib/spec-check.mjs';
 import * as VMJUDGE from './vm/judge.mjs';
+import * as PUB from './lib/public-api.mjs';
 import * as MEASURE from './lib/measure.mjs';
 import * as VERIFIED from './lib/verified-log.mjs';
 import fs from 'node:fs';
@@ -1897,6 +1898,14 @@ async function cmdDoctor(args) {
   const c = await detectEnvironment();
   printCan(c);
   console.log('');
+  // 零通道能力单列：先回答「这台机器现在至少能用什么」。
+  // 通道挂掉是常态（桌面客户端没开、ollama 没启动、key 过期），但 audit 永远能用 —— 它只读本地文件。
+  const zero = PUB.auditText({ text: 'atwo.mjs:1', cwd: HERE });
+  const zeroOk = zero.grade === PUB.GRADE.pass;
+  console.log('判定能力（不需要任何 AI 客户端）：');
+  console.log('  ' + (zeroOk ? '✓' : '✗') + ' audit  ' + (zeroOk ? '可用 —— atwo audit "lib/lanes.mjs:32 这处判据不够严"' : '不可用：' + zero.why));
+  console.log('  ' + (c.channels && Object.values(c.channels).some((v) => v.ok) ? '✓' : '·') + ' 派活    ' + (c.channels && Object.values(c.channels).some((v) => v.ok) ? '至少有一条通道可用（见上表）' : '一条通道都没有 —— 派活类动词用不了，audit 不受影响'));
+  console.log('');
   const fixes = Object.entries(c.channels).filter(([, v]) => !v.ok && v.fix);
   if (fixes.length) {
     console.log('怎么补：');
@@ -1988,7 +1997,17 @@ async function cmdHooks(args) {
 async function cmdGate(args) {
   const fi = args.indexOf('--files');
   const files = (fi >= 0 ? String(args[fi + 1] || '') : '').split(/[,\s]+/).filter(Boolean);
-  const r = await runGate({ files, skipTests: args.includes('--no-tests'), quick: args.includes('--quick') });
+  // --require-proof / --require-rebellion：两个「严格模式」开关。默认关，因为天天红的
+  // 闸门等于没有闸门；收工 / CI 时才打开，让没登记的交付和没修的洞算失败。
+  // 2026-12-03 查出来：lib/gate.mjs 一直在读 opts.requireProof，但这里从来只传三个参数，
+  // 那个开关写了等于没写。
+  const r = await runGate({
+    files,
+    skipTests: args.includes('--no-tests'),
+    quick: args.includes('--quick'),
+    requireProof: args.includes('--require-proof'),
+    requireRebellion: args.includes('--require-rebellion'),
+  });
   RESULT.data = r;
   // 闸门自己记账：原来 .atw/gate.log 只有计划任务 AtwoGate 在写，人手跑完什么都不落，
   // 于是「闸门最近一次是绿的」这条判据读到的永远是定时任务那次的旧结果（2026-12-01 踩到）。
@@ -2726,6 +2745,62 @@ const cmdDispatch = async (args = [], RESULT = { data: {} }) => {
 const cmdTruth = makeTruthVerb({ EXIT, HERE, truth: TRUTH, get jsonMode() { return JSON_MODE; } });
 
 /**
+ * audit —— 零通道入口（2026-12-03）。
+ *
+ * 整个仓库里唯一一条**不需要任何 AI 通道**的命令：没有 key、没有客户端、没有 ollama 也能跑。
+ * 它只回答机械问题：这段输出里引用的那些「文件:行」，文件在不在、行号超没超。
+ * 不回答语义问题（这段话讲得对不对）—— 那需要通道，这里不假装有。
+ *
+ *   atwo audit "lib/lanes.mjs:32 这处判据不够严"
+ *   atwo audit --file answer.md --dir /path/to/repo
+ *   cat answer.md | atwo audit
+ *
+ * 退出码：0 全落地 / 4 有编造的引用 / 3 判不了（没引用，或只给了文件名）。
+ */
+async function cmdAudit(args = [], R = RESULT) {
+  const NL = String.fromCharCode(10);
+  const a = args || [];
+  const take = (name) => {
+    const i = a.indexOf(name);
+    if (i < 0) return null;
+    const v = a[i + 1];
+    return v == null || String(v).startsWith('--') ? null : String(v);
+  };
+  const dir = path.resolve(take('--dir') || process.cwd());
+  const file = take('--file');
+  const skipIdx = new Set();
+  for (const f of ['--dir', '--file']) {
+    const i = a.indexOf(f);
+    if (i >= 0) { skipIdx.add(i); skipIdx.add(i + 1); }
+  }
+  let text = a.filter((x, i) => !skipIdx.has(i) && !String(x).startsWith('--')).join(' ').trim();
+  if (file) {
+    const abs = path.resolve(dir, file);
+    if (!fs.existsSync(abs)) {
+      console.log('读不到 ' + abs);
+      return EXIT.precondition;
+    }
+    text = fs.readFileSync(abs, 'utf8');
+  }
+  if (!text && !process.stdin.isTTY) {
+    try { text = fs.readFileSync(0, 'utf8'); } catch { /* 管道空，按没给处理 */ }
+  }
+  if (!String(text).trim()) {
+    console.log('没给要审的文本。三种给法：');
+    console.log('  atwo audit "lib/lanes.mjs:32 这处判据不够严"');
+    console.log('  atwo audit --file answer.md');
+    console.log('  cat answer.md | atwo audit');
+    return EXIT.usage;
+  }
+  const r = PUB.auditText({ text, cwd: dir });
+  R.data = { audit: r };
+  const code = r.grade === PUB.GRADE.pass ? EXIT.ok : r.grade === PUB.GRADE.fail ? EXIT.accept : EXIT.precondition;
+  if (JSON_MODE) { process.stdout.write(JSON.stringify(r, null, 2) + NL); return code; }
+  console.log(PUB.formatAudit(r));
+  return code;
+}
+
+/**
  * external —— 外部真值导线（A4 / J1 P0，2026-11-29 用户拍板接本仓库测试套件）。
  * 为什么单独一个动词：它是整套体系里唯一「结论不由我们自己下」的入口。
  * 每天只收 N 次提交（默认 2）—— 稀缺不是为了省钱，是为了验「想交东西的人真的存在」。
@@ -3011,7 +3086,7 @@ async function cmdDod(args = [], R = RESULT) {
   return r.ok ? EXIT.ok : EXIT.accept;
 }
 
-const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, reconcile: cmdReconcile, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
+const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, reconcile: cmdReconcile, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, audit: cmdAudit, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {
