@@ -71,8 +71,13 @@ export function authorHasRead(root, id) {
 
 /**
  * 读一份东西，作者进账。
- * 去重键是「读者 | 路径 | 内容指纹」—— 不按路径去重，因为作者改了内容就该再收一次；
- * 也不按时间窗去重，因为时间窗一过就能刷第二遍。
+ * 去重键是「读者 | 作者 | 内容指纹」。
+ *   - 同一个读者读同一个作者的同一段内容，只付一次（换个路径也是同一份）
+ *   - 作者改了内容 → 指纹变 → 再收一次（这才是「不按路径去重」真正想保的东西）
+ *   - 两个作者写了相同的字 → 作者不同 → 各收各的（不能因为撞句子就少给一个人钱）
+ *   - 不按时间窗去重，因为时间窗一过就能刷第二遍
+ * 2026-12-02 rebellion 实测过旧键（读者|路径|指纹）的后果：同一段话写到 a.md / b.md / d.md
+ * 三条路径，一个读者各读一次，作者进账 3 次，把 MAX_PER_ROUND 刷满。路径不再是键的一部分。
  */
 export function payForRead(root, readerId, rel, text, opts) {
   // 沉淀期没满 = 这份东西还没传到读者手上，读者看到的是开头几个字符。
@@ -84,7 +89,7 @@ export function payForRead(root, readerId, rel, text, opts) {
   if (!author) return { paid: 0, reason: '这份东西没有作者，没人该拿钱' };
   if (author === readerId) return { paid: 0, author, reason: '读自己的东西不给钱' };
   const sha = crypto.createHash('sha256').update(String(text == null ? '' : text)).digest('hex').slice(0, 12);
-  const key = readerId + '|' + rel + '|' + sha;
+  const key = readerId + '|' + author + '|' + sha;
   const l = loadLedger(root);
   if (l[key] && Number(l[key].paid) > 0) return { paid: 0, author, reason: '这一份你已经读过了（同一读者同一内容只付一次）' };
   const round = currentRound(root);
