@@ -1,0 +1,7 @@
+{
+  "ref": 2,
+  "total": 2,
+  "stub": 0,
+  "at": "2026-12-03T14:00:27.392Z",
+  "by": "judge.cjs --ref / exp/dispatcher/stub.cjs（本轮实测）"
+}
