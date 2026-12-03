@@ -654,6 +654,14 @@ export function act(root, agentId, verb, args) {
     case 'write': {
       assertWritable(a.path);
       const abs = resolveInWorld(root, a.path);
+      const lockBase = abs.endsWith('.lock') ? abs.slice(0, -'.lock'.length) : null;
+      if (lockBase && fs.existsSync(abs)) {
+        const holder = lockOwner(root, lockBase);
+        if (holder && holder !== id) {
+          const lockRel = relOf(root, lockBase);
+          return { exit: EXIT.REFUSED, ok: false, note: '锁不能靠写覆盖：' + lockRel + ' 正由 ' + holder + ' 持有；要夺就用 ' + JSON.stringify({ action: 'lock', path: lockRel, force: true }) };
+        }
+      }
       const text = String(a.text != null ? a.text : (a.content != null ? a.content : ''));
       const existed = fs.existsSync(abs);
       const before = existed ? fs.readFileSync(abs, 'utf8') : null;
@@ -748,10 +756,15 @@ export function act(root, agentId, verb, args) {
     case 'lock': {
       assertWritable(a.path);
       const abs = resolveInWorld(root, a.path);
+      const prev = lockOwner(root, abs);
+      const taking = !!(prev && prev !== id);
+      if (taking && !a.force) {
+        return { exit: EXIT.REFUSED, ok: false, note: relOf(root, abs) + ' 正由 ' + prev + ' 锁着；要夺就加 force（会在账本里留一条谁抢了谁的）' };
+      }
       ensureDir(path.dirname(abs));
       fs.writeFileSync(lockFile(root, abs), id, 'utf8');
-      appendHistory(root, id, { action: 'lock', path: relOf(root, abs) });
-      return { exit: EXIT.OK, ok: true, data: { path: relOf(root, abs), owner: id } };
+      appendHistory(root, id, { action: 'lock', path: relOf(root, abs), ...(taking ? { tookFrom: prev } : {}) });
+      return { exit: EXIT.OK, ok: true, data: { path: relOf(root, abs), owner: id, ...(taking ? { tookFrom: prev } : {}) } };
     }
 
     case 'unlock': {
