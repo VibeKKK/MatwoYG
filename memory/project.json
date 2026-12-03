@@ -119,8 +119,21 @@
       "oracle": null,
       "note": "",
       "changedAt": "2026-12-03T09:17:25.932Z"
+    },
+    {
+      "id": "snapshot",
+      "path": "exp/snapshot/recorder.cjs",
+      "summary": "undici 的 mock/snapshot-recorder：请求指纹(头归一/查询可忽略/正文可忽略)、15 条判官、__proto__ 安全、同请求追加 responses",
+      "exports": [
+        "SnapshotRecorder"
+      ],
+      "dependsOn": [],
+      "status": "done",
+      "oracle": null,
+      "note": "",
+      "changedAt": "2026-12-03T09:29:54.195Z"
     }
   ],
   "notes": [],
-  "updatedAt": "2026-12-03T09:17:25.933Z"
+  "updatedAt": "2026-12-03T09:29:54.197Z"
 }
