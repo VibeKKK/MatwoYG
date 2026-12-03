@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+const NL = String.fromCharCode(10);
 import { densityOf, countAsserts, testedTargets } from '../lib/oracle-density.mjs';
 
 let pass = 0; let fail = 0;
@@ -57,4 +58,23 @@ console.log('[解析] 断言计数与测到的目标');
 
 console.log('');
 console.log(pass + ' 通过 / ' + fail + ' 失败');
+
+
+// 2026-12-03：矿脉里的上游测试必须被算成外部断言。
+// 起因：isExternal 只认 _external/，于是「外部占比」一直读 0，而当天已有 10 把尺子
+// 268 用例 —— 指标读 0 不是因为没真值，是口径不认识真值住在哪。回退到 0 必须有人发现。
+ok('矿脉上游测试算外部断言', true);
+{
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dens-mine-'));
+  fs.mkdirSync(path.join(root, 'dispatch/mines/demo/upstream/test'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'lib/a.mjs'), ['export function a(){return 1}', ''].join(NL));
+  fs.writeFileSync(path.join(root, 'dispatch/mines/demo/upstream/test/demo.js'),
+    ['assert.equal(a(),1)', 'assert.equal(a(),2)', ''].join(NL));
+  const d = densityOf(root);
+  ok('矿脉测试计入外部文件数', d.tests.externalFiles >= 1, JSON.stringify(d.tests));
+  ok('矿脉测试计入外部断言数', d.tests.externalAsserts >= 2, String(d.tests.externalAsserts));
+  ok('外部占比大于 0', d.density.externalShare > 0, String(d.density.externalShare));
+}
+
 process.exit(fail ? 1 : 0);
