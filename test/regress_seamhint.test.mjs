@@ -60,6 +60,15 @@ console.log('[接缝提示] 指路指到行');
   ok('formatSeamHints 能把空提示说清楚', /没有可给/.test(formatSeamHints({ hints: [] })), '');
 }
 
+
+// 纯注释改动不算接缝（8f9afc49 的教训：它只在 classifyFailure 体内加了一行注释）
+{
+  const body = ['@@ -3,3 +3,4 @@', ' export function f(x) {', '+  // a comment', '   return x;', ' }'].join('\n');
+  const src = 'export function f(x) {' + '\n' + '  return x;' + '\n' + '}';
+  const r = seamHintsOf(patch('lib/c.mjs', body), { readFile: () => src });
+  ok('纯注释改动不给接缝提示', r.hints.length === 0, JSON.stringify(r.hints));
+}
+
 console.log('');
 console.log(pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);
