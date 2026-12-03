@@ -66,7 +66,7 @@ const quiet = argv.includes('--quiet');
 const forceSerial = argv.includes('--serial');
 const PARALLEL = forceSerial ? 1 : Math.max(1, Number(process.env.TEST_PARALLEL || 4) || 4);
 // 抢 GUI 窗口 / 鼠标 / 单例锁的测试：必须独占跑，否则并行会互相把对方点掉。
-const EXCLUSIVE_RE = /regress_todo|regress_auto|trae|workbuddy|doubao|gui|browser|desktop|ocr|e2e|screenshot|timers_harness|regress_live/i;
+const EXCLUSIVE_RE = /regress_seamhint|regress_todo|regress_auto|trae|workbuddy|doubao|gui|browser|desktop|ocr|e2e|screenshot|timers_harness|regress_live/i;
 
 // 复跑只允许在最外两层发生（最外层跑测器 + 它 spawn 的直接子进程），再深就直接算红，
 // 防止「测试里再跑一次全量」这种结构无限套下去。
