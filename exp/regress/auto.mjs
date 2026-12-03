@@ -35,6 +35,7 @@ const KNOWN = [
   ['6403f354', 'exp/regress/cand_gate_gatelog.test.mjs'],
   ['2a316a5d', 'exp/regress/cand_index_fixture.test.mjs'],
   ['5fda026c', 'exp/regress/cand_writeback_eol.test.mjs'],
+  ['59e2f2d', 'exp/regress/cand_codebuddy_banner.test.mjs'],
 ];
 
 const git = (args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });

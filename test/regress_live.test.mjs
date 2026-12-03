@@ -25,9 +25,11 @@ const TARGETS = [
   ['2a316a5d', 'exp/regress/cand_index_fixture.test.mjs'],
   // 第二形态：修复没留下可 import 的接缝，就驱动命令行测「用户可见的效果」
   ['6403f354', 'exp/regress/cand_gate_gatelog.test.mjs'],
+  // 第三形态：改动本来没有接缝，先重构出纯函数再写判官（a0407a9d 的教训）
+  ['59e2f2d', 'exp/regress/cand_codebuddy_banner.test.mjs'],
 ];
 
-console.log('[regress] 生产线自检（4 条真 commit · 真 worktree）');
+console.log('[regress] 生产线自检（5 条真 commit · 真 worktree）');
 for (const [sha, cand] of TARGETS) {
   console.log('  · ' + sha);
   ok(sha + ' 驱动器与候选判官都在', fs.existsSync(driver) && fs.existsSync(path.join(ROOT, cand)));
