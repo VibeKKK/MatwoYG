@@ -715,7 +715,10 @@ export function act(root, agentId, verb, args) {
       const st = fs.statSync(abs);
       if (st.isDirectory()) fs.rmSync(abs, { recursive: true, force: true });
       else fs.unlinkSync(abs);
-      appendHistory(root, id, { action: 'delete', path: relOf(root, abs) });
+      const lf = lockFile(root, abs);
+      const clearedLock = fs.existsSync(lf);
+      if (clearedLock) fs.unlinkSync(lf);
+      appendHistory(root, id, { action: 'delete', path: relOf(root, abs), clearedLock });
       return { exit: EXIT.OK, ok: true, data: { path: relOf(root, abs), gone: true } };
     }
 
@@ -756,6 +759,9 @@ export function act(root, agentId, verb, args) {
       const abs = resolveInWorld(root, a.path);
       const lf = lockFile(root, abs);
       const prev = lockOwner(root, abs);
+      if (fs.existsSync(lf) && prev !== id) {
+        return { exit: EXIT.REFUSED, ok: false, note: '锁不是你的：' + prev + ' 正持有 ' + relOf(root, abs) + '（要抢就用 lock 覆盖，那会在账本里留下一条）' };
+      }
       if (fs.existsSync(lf)) fs.unlinkSync(lf);
       appendHistory(root, id, { action: 'unlock', path: relOf(root, abs), wasOwner: prev });
       return { exit: EXIT.OK, ok: true, data: { path: relOf(root, abs), wasOwner: prev } };
