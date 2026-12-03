@@ -132,8 +132,21 @@
       "oracle": null,
       "note": "",
       "changedAt": "2026-12-03T09:29:54.195Z"
+    },
+    {
+      "id": "mockutils",
+      "path": "exp/mockutils/mock-utils.cjs",
+      "summary": "undici 的 mock/mock-utils：mock dispatch 匹配(路径/方法/正文/头逐级报错)、响应数据归一(DataView 只取覆盖段)、查询参数展开(引号内不展开)、origin 归一",
+      "exports": [
+        "getMockDispatch"
+      ],
+      "dependsOn": [],
+      "status": "done",
+      "oracle": null,
+      "note": "",
+      "changedAt": "2026-12-03T09:44:22.731Z"
     }
   ],
   "notes": [],
-  "updatedAt": "2026-12-03T09:29:54.197Z"
+  "updatedAt": "2026-12-03T09:44:22.732Z"
 }
