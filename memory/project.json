@@ -90,9 +90,24 @@
       "status": "done",
       "oracle": null,
       "note": "",
-      "changedAt": "2026-12-03T08:50:55.757Z"
+      "changedAt": "2026-12-03T09:03:58.532Z"
+    },
+    {
+      "id": "errors",
+      "path": "exp/errors/errors.cjs",
+      "summary": "undici 错误层次 19 个类（工厂生成 + 两处不对称），判官是作者自己的 49 条",
+      "exports": [
+        "UndiciError",
+        "AbortError",
+        "SocketError"
+      ],
+      "dependsOn": [],
+      "status": "done",
+      "oracle": null,
+      "note": "",
+      "changedAt": "2026-12-03T09:03:58.415Z"
     }
   ],
   "notes": [],
-  "updatedAt": "2026-12-03T08:50:55.869Z"
+  "updatedAt": "2026-12-03T09:03:58.533Z"
 }
