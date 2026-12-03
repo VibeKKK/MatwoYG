@@ -106,8 +106,21 @@
       "oracle": null,
       "note": "",
       "changedAt": "2026-12-03T09:03:58.415Z"
+    },
+    {
+      "id": "readable",
+      "path": "exp/readable/readable.cjs",
+      "summary": "undici 的 Readable body 读取器：原始字节与编码解耦、顺序保真、end/close/destroy 三结局分开",
+      "exports": [
+        "Readable"
+      ],
+      "dependsOn": [],
+      "status": "done",
+      "oracle": null,
+      "note": "",
+      "changedAt": "2026-12-03T09:17:25.932Z"
     }
   ],
   "notes": [],
-  "updatedAt": "2026-12-03T09:03:58.533Z"
+  "updatedAt": "2026-12-03T09:17:25.933Z"
 }
