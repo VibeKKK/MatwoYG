@@ -94,6 +94,7 @@ const PAIRS = [
   ['dispatch/mines/coreutil', 'exp/coreutil/util.js'],
   ['dispatch/mines/mock-utils', 'exp/mockutils/mock-utils.cjs'],
   ['dispatch/mines/errors', 'exp/errors/errors.cjs'],
+  ['dispatch/mines/socks5-utils', 'exp/socks5/socks5.js'],
 ];
 
 let bad = 0;

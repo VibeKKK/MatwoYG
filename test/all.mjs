@@ -60,6 +60,7 @@ const SLOW_MS = {
   'decorator_judge.test.mjs': 300000,
   'nanoid_judge.test.mjs': 300000,
   'date_judge.test.mjs': 300000,
+  'socks5_judge.test.mjs': 240000,
   'regress_auto.test.mjs': 400000, 'score_rubric.test.mjs': 240000, 'fanout_hetero.test.mjs': 300000, 'go_outcome.test.mjs': 150000, 'timers_harness.test.mjs': 240000, 'regress_live.test.mjs': 300000 };
 
 const argv = process.argv.slice(2);
