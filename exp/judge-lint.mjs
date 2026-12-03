@@ -80,6 +80,16 @@ function checkPair (mineDir, candAbs) {
   return problems;
 }
 
+// --pairs <mineDir>:<candFile> 追加一对（测试用：塞假候选证明闸会红，而不是恒绿）
+const EXTRA = [];
+if (process.env.LINT_DEBUG) console.log('argv: ' + JSON.stringify(process.argv.slice(2)));
+for (let a = 2; a < process.argv.length; a++) {
+  if (process.argv[a] !== '--pairs') continue;
+  const v = process.argv[a + 1] || '';
+  const k = Math.max(v.lastIndexOf('|'), v.lastIndexOf(':'));
+  if (k > 0) EXTRA.push([v.slice(0, k), v.slice(k + 1)]);
+  a++;
+}
 const PAIRS = [
   ['dispatch/mines/coreutil', 'exp/coreutil/util.js'],
   ['dispatch/mines/mock-utils', 'exp/mockutils/mock-utils.cjs'],
@@ -87,6 +97,7 @@ const PAIRS = [
 ];
 
 let bad = 0;
+for (const [m, c] of EXTRA) PAIRS.push([m, c]);
 for (const [mine, cand] of PAIRS) {
   const probs = checkPair(path.join(ROOT, mine), path.join(ROOT, cand));
   const tag = path.basename(cand);
