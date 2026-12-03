@@ -52,17 +52,17 @@
     {
       "id": "httpdate",
       "path": "exp/date/date.mjs",
-      "summary": "",
+      "summary": "HTTP-date 三种格式（IMF-fixdate / asctime / RFC850），判官是 undici 自带的 test/utils/date.js",
       "exports": [
         "parseHttpDate"
       ],
       "dependsOn": [],
-      "status": "done",
+      "status": "pending",
       "oracle": null,
       "note": "",
       "changedAt": "2026-12-03T08:09:38.765Z"
     }
   ],
   "notes": [],
-  "updatedAt": "2026-12-03T08:09:38.766Z"
+  "updatedAt": "2026-12-03T08:20:21.971Z"
 }
