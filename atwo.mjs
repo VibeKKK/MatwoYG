@@ -26,6 +26,7 @@ import * as IMPACT from './lib/impact.mjs';
 import * as SPEC from './lib/spec-check.mjs';
 import * as VMJUDGE from './vm/judge.mjs';
 import * as PUB from './lib/public-api.mjs';
+import * as MERGE from './lib/merge.mjs';
 import * as MEASURE from './lib/measure.mjs';
 import * as VERIFIED from './lib/verified-log.mjs';
 import fs from 'node:fs';
@@ -2801,6 +2802,69 @@ async function cmdAudit(args = [], R = RESULT) {
 }
 
 /**
+ * merge —— 合并层（刀二，2026-12-03）。
+ * 为什么单独一个动词：并行派活早就会了，缺的是「几份改动怎么变成一件成品」。
+ * 这一段不调模型，只做两件可复算的事：说清哪几份能合、哪几份必须人来挑。
+ */
+async function cmdMerge(args = [], R = RESULT) {
+  const NL = String.fromCharCode(10);
+  const a = args || [];
+  const paths = a.filter((x) => !String(x).startsWith('--'));
+  const allowDisjoint = a.includes('--disjoint');
+  const doWrite = a.includes('--write');
+  const doCheck = a.includes('--check');
+  if (paths.length < 1) {
+    console.log('没给要合的补丁。用法：');
+    console.log('  atwo merge .atw/patches/a.patch .atw/patches/b.patch');
+    console.log('  atwo merge a.patch b.patch --disjoint --check');
+    console.log('  atwo merge a.patch b.patch --write');
+    return EXIT.usage;
+  }
+  const parts = [];
+  for (const p of paths) {
+    const abs = path.resolve(process.cwd(), p);
+    if (!fs.existsSync(abs)) { console.log('读不到 ' + abs); return EXIT.precondition; }
+    parts.push({ id: path.basename(p, '.patch'), text: fs.readFileSync(abs, 'utf8'), path: p });
+  }
+  const plan = MERGE.planMerge(parts, { allowDisjoint });
+  let written = null;
+  if (doWrite) {
+    const dir = path.resolve(process.cwd(), '.atw/merges');
+    fs.mkdirSync(dir, { recursive: true });
+    const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    const out = path.join(dir, ts + '.patch');
+    fs.writeFileSync(out, plan.merged.text + (plan.merged.text ? NL : ''));
+    written = path.relative(process.cwd(), out);
+  }
+  let check = null;
+  if (doCheck) {
+    const target = written ? path.resolve(process.cwd(), written) : null;
+    if (!target) { check = { ok: false, why: '--check 要先 --write（不落盘就没什么可验的）' }; }
+    else {
+      const r = spawnSync('git', ['apply', '--check', target], { cwd: process.cwd(), encoding: 'utf8' });
+      check = { ok: r.status === 0, why: (r.status === 0 ? '' : String(r.stderr || r.stdout || '').trim()) || null };
+    }
+  }
+  const brief = {
+    ok: plan.ok,
+    parts: plan.parts,
+    files: plan.files.map((x) => ({ path: x.path, ids: x.ids, mergeable: x.mergeable, identical: x.identical, note: x.note || null })),
+    conflicts: plan.conflicts,
+    skipped: plan.skipped,
+    written,
+    check,
+  };
+  R.data = { merge: brief };
+  if (JSON_MODE) {
+    process.stdout.write(JSON.stringify(brief, null, 2) + NL);
+    return plan.ok ? (check && !check.ok ? EXIT.accept : EXIT.ok) : EXIT.accept;
+  }
+  console.log(MERGE.renderMerge(plan));
+  if (written) console.log(NL + '存到 ' + written);
+  if (check) console.log(check.ok ? '✓ git apply --check 通过' : '✗ git apply --check 没过：' + check.why);
+  return plan.ok ? (check && !check.ok ? EXIT.accept : EXIT.ok) : EXIT.accept;
+}
+/**
  * external —— 外部真值导线（A4 / J1 P0，2026-11-29 用户拍板接本仓库测试套件）。
  * 为什么单独一个动词：它是整套体系里唯一「结论不由我们自己下」的入口。
  * 每天只收 N 次提交（默认 2）—— 稀缺不是为了省钱，是为了验「想交东西的人真的存在」。
@@ -3086,7 +3150,7 @@ async function cmdDod(args = [], R = RESULT) {
   return r.ok ? EXIT.ok : EXIT.accept;
 }
 
-const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, reconcile: cmdReconcile, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, audit: cmdAudit, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
+const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, reconcile: cmdReconcile, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, audit: cmdAudit, merge: cmdMerge, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {

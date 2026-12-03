@@ -77,6 +77,40 @@ const rm = (dir) => fs.rmSync(dir, { recursive: true, force: true });
   } finally { rm(d); }
 }
 
+// 5. 额度够切的时候不整份丢：2026-12-03 改的 —— 父审宁可看残缺原文，也不能把缺失当成不存在。
+//    切头 + 尾，中间标省略，且行号必须仍对应真实文件（父审引「第 4839 行」得真能翻到）。
+{
+  const d = tmp();
+  try {
+    const lines = [];
+    for (let i = 1; i <= 3000; i++) lines.push('L' + i + ' ' + 'y'.repeat(30));
+    const body = lines.join('\n');
+    write(d, 'big.mjs', body);
+    const pack = inlineFiles(['big.mjs'], { cwd: d, cap: 20000 });
+    check('额度够时不整份丢', pack.files.length === 1, pack.files.length);
+    check('切过的计入 cut 而不是 truncated', pack.cut === 1 && pack.truncated === 0, 'cut=' + pack.cut + ' truncated=' + pack.truncated);
+    const f = pack.files[0] || {};
+    const o = f.omitted;
+    check('带 omitted（记了省略行数）', o && o.lines > 0 && o.afterLine > 0, JSON.stringify(o));
+    const src = String(f.text || '').split('\n');
+    const firstTailNo = o ? o.afterLine + 1 + o.lines : 0;
+    check('尾部第一行的显示行号仍对应真实文件行', o && String(src[o.afterLine] || '').startsWith('L' + firstTailNo + ' '), '显示行号=' + firstTailNo + ' 内容=' + String(src[o.afterLine] || '').slice(0, 10));
+    const lastNo = src.length + (o ? o.lines : 0);
+    check('末行行号等于真实总行数', lastNo === 3000 && String(src[src.length - 1] || '').startsWith('L3000 '), '末行号=' + lastNo);
+    check('切完不超过 cap', pack.chars <= 20000, pack.chars);
+  } finally { rm(d); }
+}
+
+// 6. 剩余额度太小（< 6000）时仍然整份丢 —— 切剩几百字符没有判断价值。
+{
+  const d = tmp();
+  try {
+    write(d, 'big.mjs', 'x'.repeat(9000));
+    const pack = inlineFiles(['big.mjs'], { cwd: d, cap: 5000 });
+    check('剩余额度不足 6000 时仍整份丢', pack.files.length === 0 && pack.truncated === 1 && pack.cut === 0, 'files=' + pack.files.length + ' truncated=' + pack.truncated + ' cut=' + pack.cut);
+  } finally { rm(d); }
+}
+
 let pass = 0; let fail = 0;
 for (const x of results) {
   if (x.ok) { pass++; console.log('  ✓ ' + x.name); }

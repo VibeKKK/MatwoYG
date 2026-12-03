@@ -44,6 +44,7 @@ collab/load.json
 collab/.armed
 reviews/
 .atw/patches/
+.atw/merges/
 .atw/inbox/
 .atw/tasks/
 .atw/fanout/
