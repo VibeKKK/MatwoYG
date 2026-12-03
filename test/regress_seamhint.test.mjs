@@ -34,7 +34,7 @@ console.log('[接缝提示] 指路指到行');
   ok('标为已导出', r.hints[0].exported === true, '');
   ok('建议名为 askCore', r.hints[0].suggestName === 'askCore', r.hints[0].suggestName);
   ok('行号范围覆盖新增两行', r.hints[0].from === 12 && r.hints[0].to === 13, JSON.stringify([r.hints[0].from, r.hints[0].to]));
-  ok('建议里点明可以 import 断言', /直接 import 断言/.test(r.hints[0].advice), r.hints[0].advice);
+  ok('建议里点明可以 import 断言', /import 它、喂造好的输入去断言/.test(r.hints[0].advice), r.hints[0].advice);
 }
 
 // 改动落在未导出的内部函数 → 建议先导出

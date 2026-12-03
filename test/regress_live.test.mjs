@@ -27,6 +27,7 @@ const TARGETS = [
   ['6403f354', 'exp/regress/cand_gate_gatelog.test.mjs'],
   // 第三形态：改动本来没有接缝，先重构出纯函数再写判官（a0407a9d 的教训）
   ['59e2f2d', 'exp/regress/cand_codebuddy_banner.test.mjs'],
+  ['55a80a3f', 'exp/regress/cand_writeback_receipt.test.mjs'],
 ];
 
 console.log('[regress] 生产线自检（5 条真 commit · 真 worktree）');
