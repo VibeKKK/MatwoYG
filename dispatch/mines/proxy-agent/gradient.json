@@ -1,9 +1,10 @@
 {
   "ref": 43,
   "total": 43,
-  "stub": 0,
-  "at": "2026-12-04T08:17:36.303Z",
+  "stub": null,
+  "at": "2026-12-04T08:18:07.811Z",
   "by": "remeasure",
   "judge": "judge.cjs",
-  "mode": "copy"
+  "mode": "copy",
+  "note": "空壳让 node --test 崩溃，沙箱不吐 JSON → 梯度未测成（不是 0/43）；待空壳改成能加载后重测"
 }
