@@ -2,9 +2,15 @@
   "ref": 43,
   "total": 43,
   "stub": 0,
-  "at": "2026-12-04T08:39:37.952Z",
   "by": "remeasure",
-  "judge": "exp/sandbox-full.mjs --copy",
-  "mode": "copy",
-  "note": "空壳通过沙箱直接测得 passed 0 / failNames 8；判官包装层拿不到汇总行（node --test 中途失败时无 pass/fail 汇总），故用沙箱直读"
+  "at": "2026-12-04T12:41:54.603Z",
+  "note": "上游 43 条里 39 条要真起代理服务器（本机挂死），故另加 12 条假 client 驱动断言",
+  "stubNote": "空壳下上游用例在加载期就失败，node --test 不给汇总行 → 记 0/43（不是「跑完 0 通过」）",
+  "drive": {
+    "asserts": 12,
+    "ours": 12,
+    "stub": 0,
+    "file": "dispatch/mines/proxy-agent/drive.cjs",
+    "appliesTo": "exp/proxyagent/proxy-agent.cjs（单 client 转发形态；上游真实现走 Pool/Client，不吃 clientFactory）"
+  }
 }
