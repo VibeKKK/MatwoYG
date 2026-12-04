@@ -19,6 +19,7 @@
   "bin": {
     "mg": "./atwo.mjs",
     "atwo": "./atwo.mjs",
+    "mg-mcp": "./lib/mcp-server.mjs",
     "orch": "./orch.mjs",
     "orch-db": "./store.mjs",
     "orch-peer": "./pair.mjs",
