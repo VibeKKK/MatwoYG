@@ -200,8 +200,21 @@
       "oracle": null,
       "note": "",
       "changedAt": "2026-12-04T09:33:57.595Z"
+    },
+    {
+      "id": "response",
+      "path": "exp/response/response.js",
+      "summary": "",
+      "exports": [
+        "Response"
+      ],
+      "dependsOn": [],
+      "status": "done",
+      "oracle": null,
+      "note": "",
+      "changedAt": "2026-12-04T09:43:36.566Z"
     }
   ],
   "notes": [],
-  "updatedAt": "2026-12-04T09:33:57.596Z"
+  "updatedAt": "2026-12-04T09:43:36.567Z"
 }
