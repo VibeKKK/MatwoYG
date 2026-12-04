@@ -174,8 +174,21 @@
       "oracle": null,
       "note": "",
       "changedAt": "2026-12-03T12:47:39.769Z"
+    },
+    {
+      "id": "fixedqueue",
+      "path": "exp/fixedqueue/fixed-queue.cjs",
+      "summary": "",
+      "exports": [
+        "FixedQueue"
+      ],
+      "dependsOn": [],
+      "status": "done",
+      "oracle": null,
+      "note": "",
+      "changedAt": "2026-12-04T07:32:00.840Z"
     }
   ],
   "notes": [],
-  "updatedAt": "2026-12-03T12:47:39.770Z"
+  "updatedAt": "2026-12-04T07:32:00.842Z"
 }
