@@ -22,7 +22,7 @@ const ENTRY = { 'readable': 'readable.cjs', 'mock-utils': 'mock-utils.cjs', 'sna
 
 // 这几条的判官不是「目录里放 entry」，ref 形态未接，重测会给出垃圾数（如 readable 2/1），
 // 因此不重测、保留历史数并如实输出。
-const SKIP = new Set(['readable', 'errors', 'mock-utils', 'snapshot-recorder', 'decorator-handler', 'coreutil']);
+const SKIP = new Set(['readable', 'mock-utils', 'snapshot-recorder', 'decorator-handler']);
 
 const TABLE = {
   'socks5-utils': { judge: 'judge.cjs', ref: '_external/undici/lib/core/socks5-utils.js', stub: 'exp/socks5/stub.js' },
@@ -32,7 +32,7 @@ const TABLE = {
   'snapshot-recorder': { judge: 'judge.cjs', ref: '_external/undici/lib/core/snapshot-recorder.js', stub: 'dispatch/mines/snapshot-recorder/stub' },
   'decorator-handler': { judge: 'judge.cjs', ref: '_external/undici/lib/handler/decorator-handler.js', stub: 'dispatch/mines/decorator-handler/stub' },
   'dispatcher': { judge: 'judge.cjs', ref: '_external/undici/lib/dispatcher/dispatcher.js', stub: 'exp/dispatcher/stub.cjs' },
-  'coreutil': { judge: 'judge.cjs', ref: '_external/undici/lib/core/util.js', stub: 'exp/coreutil/util.js' },
+  'coreutil': { judge: 'judge.cjs', ref: '_external/undici/lib/core/util.js', stub: 'dispatch/mines/coreutil/stub/util.js' },
   'parse-http-date': { judge: 'judge.mjs', ref: 'dispatch/mines/parse-http-date/__ref.js', stub: 'exp/date/stub.mjs' },
   'verified-change': { judge: 'judge.mjs', ref: 'dispatch/mines/verified-change/_ref.mjs', stub: 'dispatch/mines/verified-change/seed.mjs' },
   'nanoid-core': { judge: 'judge.mjs', ref: '_external/nanoid', stub: 'dispatch/mines/nanoid-core/stub' },
@@ -58,7 +58,7 @@ function runJudge(mineDir, judge, cand) {
     if (!t.startsWith('{')) continue;
     try {
       const j = JSON.parse(t);
-      if (j && Number.isFinite(Number(j.total))) v = j;
+      if (j && Number.isFinite(Number(j.total != null ? j.total : j.tests))) v = j;
     } catch { /* 跳过非 JSON 行 */ }
   }
   return { v, out, code: r.status };
@@ -85,11 +85,11 @@ for (const [id, t] of Object.entries(TABLE)) {
   if (ra.tmp) fs.rmSync(ra.tmp, { recursive: true, force: true });
   if (rb.tmp) fs.rmSync(rb.tmp, { recursive: true, force: true });
   if (!a.v || !b.v || a.v.total <= 0 || b.v.total <= 0) {
-    failed.push(id + '（判官没给出 JSON 汇总：ref=' + (a.v && a.v.total > 0 ? 'ok' : 'no') + ' stub=' + (b.v && b.v.total > 0 ? 'ok' : 'no') + '）');
+    failed.push(id + '（判官没给出 JSON 汇总：ref=' + (a.v && (a.v.total != null ? a.v.total : a.v.tests) > 0 ? 'ok' : 'no') + ' stub=' + (b.v && (b.v.total != null ? b.v.total : b.v.tests) > 0 ? 'ok' : 'no') + '）');
     continue;
   }
   const rec = {
-    ref: Number(a.v.passed), total: Number(a.v.total), stub: Number(b.v.passed),
+    ref: Number(a.v.passed), total: Number(a.v.total != null ? a.v.total : a.v.tests), stub: Number(b.v.passed),
     at: new Date().toISOString(), by: 'remeasure', judge: t.judge,
   };
   if (!dry) fs.writeFileSync(path.join(mineDir, 'gradient.json'), JSON.stringify(rec, null, 2) + '\n', 'utf8');

@@ -2,7 +2,7 @@
   "ref": 46,
   "total": 46,
   "stub": 1,
-  "at": "2026-12-03T14:03:56.988Z",
-  "by": "历史实测",
-  "source": "exp:coreutil-46of46"
+  "at": "2026-12-04T07:26:11.344Z",
+  "by": "remeasure",
+  "judge": "judge.cjs"
 }
