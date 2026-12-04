@@ -37,7 +37,9 @@ else {
   // 真正要钉的是「spec 与实现是同一张表」——从 atwo.mjs 里扒出 table，键集合必须完全一致。
   const atwoSrc = fs.readFileSync(new URL('../atwo.mjs', import.meta.url), 'utf8');
   const line = atwoSrc.split('\n').find((l) => l.startsWith('const table = {'));
-  const impl = line ? [...line.matchAll(/([A-Za-z_][\w]*)\s*:\s*cmd/g)].map((m) => m[1]) : [];
+  // 值不一定叫 cmdXxx：build 是 makeBuildVerb 造出来的 buildVerb。
+  // 只认 cmd* 前缀会让「加了动词没登记」和「登记了但命名不同」混成同一个红。
+  const impl = line ? [...line.matchAll(/([A-Za-z_][\w]*)\s*:\s*[A-Za-z_][\w]*/g)].map((m) => m[1]) : [];
   const onlySpec = names.filter((v) => !impl.includes(v));
   const onlyImpl = impl.filter((v) => !names.includes(v));
   check('VERBS 与 atwo.mjs 的 table 是同一张表（新增动词不会一处写一处漏）',

@@ -26,6 +26,7 @@ import * as IMPACT from './lib/impact.mjs';
 import * as SPEC from './lib/spec-check.mjs';
 import * as VMJUDGE from './vm/judge.mjs';
 import * as PUB from './lib/public-api.mjs';
+import { makeBuildVerb } from './lib/build-cli.mjs';
 import * as MERGE from './lib/merge.mjs';
 import * as MEASURE from './lib/measure.mjs';
 import * as VERIFIED from './lib/verified-log.mjs';
@@ -1699,12 +1700,44 @@ function countLog() {
   return fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean).length;
 }
 
-function cmdBatch(args) {
+/**
+ * 并行版的单跑：把 `atwo go <源>` 起成子进程，收它自己的 stdout/stderr 与退出码。
+ * 为什么单开一条路：原 `batch` 是 for 循环里同步 spawn，串行 6 条就是 6 倍墙钟。
+ * 并行时不按「日志新增行数」逐条归因（并发下会互相错位），只报各自退出码与输出尾。
+ */
+function runGoAsync(src, passArgs) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join(HERE, 'atwo.mjs'), 'go', src, ...passArgs], { cwd: HERE });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('close', (code) => resolve({ src, code, out, err }));
+  });
+}
+
+/** 并发上限跑一批：同时最多 n 个在飞。 */
+async function mapLimit(items, n, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(n, items.length) }, async () => {
+    for (;;) {
+      const i = next;
+      next += 1;
+      if (i >= items.length) return;
+      out[i] = await fn(items[i], i);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+async function cmdBatch(args) {
   // 带值的开关：下一个 token 是它的值，不是任务源。
   // （第一版没处理这个，'--size S' 里的 S 被当成第三个任务源，批量真跑了 3 个。）
   const WITH_VALUE = new Set([
     '--size', '--agent', '--by-multi', '--max-fix', '--out', '--lang',
-    '--timeout', '--model', '--task-dir', '--port', '--lane-suffix',
+    '--timeout', '--model', '--task-dir', '--port', '--lane-suffix', '--parallel',
   ]);
   const sources = [];
   const pass = [];
@@ -1722,6 +1755,38 @@ function cmdBatch(args) {
       '  一次跑多个任务，最后只出**一份**报告：成功几个、失败几个、哪几个要你拍板。',
       '  失败的那条会写明断在哪一步、下一步该点哪里 —— 不会静默丢。',
     ].join('\n'));
+  }
+
+  // --parallel N（2026-12-04 加）：N 条源同时派出去，默认 1 = 原来的串行。
+  // 为什么需要它：串行跑 6 条就是 6 倍墙钟，而「多 agent 到底快多少」这个数字
+  // 以前只能靠脚本模拟，用户没法自己复算。有了并行入口，快慢可以当场量。
+  const pIdx = pass.indexOf('--parallel');
+  const parallel = pIdx >= 0 ? Math.max(1, Number(pass[pIdx + 1]) || 1) : 1;
+  const runPass = pIdx >= 0 ? pass.filter((_, i) => i !== pIdx && i !== pIdx + 1) : pass;
+  if (parallel > 1) {
+    console.log('并行派活：' + sources.length + ' 条 · 同时最多 ' + parallel + ' 个在飞');
+    const t0 = Date.now();
+    const res = await mapLimit(sources, parallel, (src) => runGoAsync(src, runPass));
+    const wall = Date.now() - t0;
+    const sum = res.reduce((s, r) => (s + (r.code === 0 ? 1 : 0)), 0);
+    console.log('');
+    for (const r of res) {
+      const tail = String(r.out || '').split(String.fromCharCode(10)).filter((x) => x.trim()).slice(-1)[0] || '';
+      console.log('  ' + (r.code === 0 ? '✓' : '✗') + ' ' + r.src + '  exit ' + r.code + '  ' + tail.slice(0, 120));
+      if (r.code !== 0 && r.err) console.log('    ' + String(r.err).split(String.fromCharCode(10)).filter(Boolean).slice(-2).join(' / ').slice(0, 200));
+    }
+    const serialEst = res.reduce((s, r) => s + (r.ms || 0), 0);
+    console.log('');
+    console.log('──── 并行汇总 ────');
+    console.log('  成功 ' + sum + ' · 失败 ' + (res.length - sum) + ' · 合计 ' + res.length);
+    console.log('  墙钟 ' + wall + 'ms（串行跑同一条批次的耗时请用 --parallel 1 对照）');
+    RESULT.data.ok = sum;
+    RESULT.data.failed = res.length - sum;
+    RESULT.data.total = res.length;
+    RESULT.data.parallel = parallel;
+    RESULT.data.wallMs = wall;
+    RESULT.data.runs = res.map((r) => ({ source: r.src, code: r.code }));
+    return sum === res.length ? EXIT.ok : EXIT.accept;
   }
 
   const runs = [];
@@ -3150,7 +3215,11 @@ async function cmdDod(args = [], R = RESULT) {
   return r.ok ? EXIT.ok : EXIT.accept;
 }
 
-const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, reconcile: cmdReconcile, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, audit: cmdAudit, merge: cmdMerge, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
+// build（刀三，2026-12-03）：派活 → 判撞车 → （--apply 才）真打 → 整体体检，一条命令串完。
+// 用 makeBuildVerb 收 ctx 注入，是为了让「合并判得对不对」能在不花钱的离线夹具里验。
+const buildVerb = makeBuildVerb({ EXIT, RESULT, HERE, die });
+
+const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, reconcile: cmdReconcile, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {
