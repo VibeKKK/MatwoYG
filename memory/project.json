@@ -187,8 +187,21 @@
       "oracle": null,
       "note": "",
       "changedAt": "2026-12-04T07:32:00.840Z"
+    },
+    {
+      "id": "decompress",
+      "path": "exp/decompress/decompress.js",
+      "summary": "",
+      "exports": [
+        "createDecompressInterceptor"
+      ],
+      "dependsOn": [],
+      "status": "done",
+      "oracle": null,
+      "note": "",
+      "changedAt": "2026-12-04T09:33:57.595Z"
     }
   ],
   "notes": [],
-  "updatedAt": "2026-12-04T07:32:00.842Z"
+  "updatedAt": "2026-12-04T09:33:57.596Z"
 }
