@@ -12,7 +12,7 @@ const arg = (name, dflt = '') => {
   return i >= 0 && argv[i + 1] ? argv[i + 1] : dflt;
 };
 const repo = arg('--repo', process.cwd());
-const externalRoots = [];
+const externalRoots = ['_external'];
 for (let i = 0; i < argv.length; i += 1) if (argv[i] === '--external' && argv[i + 1]) externalRoots.push(argv[i + 1]);
 
 const d = densityOf(repo, { externalRoots });
