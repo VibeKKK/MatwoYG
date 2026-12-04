@@ -213,8 +213,21 @@
       "oracle": null,
       "note": "",
       "changedAt": "2026-12-04T09:43:36.566Z"
+    },
+    {
+      "id": "dlv",
+      "path": "exp/dlv/dlv.cjs",
+      "summary": "",
+      "exports": [
+        "dlv"
+      ],
+      "dependsOn": [],
+      "status": "done",
+      "oracle": null,
+      "note": "",
+      "changedAt": "2026-12-04T10:37:24.135Z"
     }
   ],
   "notes": [],
-  "updatedAt": "2026-12-04T09:43:36.567Z"
+  "updatedAt": "2026-12-04T10:37:24.137Z"
 }

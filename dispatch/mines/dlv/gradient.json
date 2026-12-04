@@ -1,0 +1,9 @@
+{
+  "ref": 4,
+  "total": 4,
+  "stub": 0,
+  "at": "2026-12-04T10:36:23.403Z",
+  "by": "remeasure",
+  "judge": "judge.cjs",
+  "note": "二元判官：裸 assert 无框架，失败即在首个断言抛出"
+}
