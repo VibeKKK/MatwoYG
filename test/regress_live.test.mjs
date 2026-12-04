@@ -30,6 +30,7 @@ const TARGETS = [
   ['6403f354', 'exp/regress/cand_gate_gatelog.test.mjs'],
   ['d7e667e6', 'exp/regress/cand_alert_dedupe_memory.test.mjs'],
   ['b0d21c9', 'exp/regress/cand_reputation_mech_votes.test.mjs'],
+  ['65c42e21', 'exp/regress/cand_cite_lastline.test.mjs'],
   // 第三形态：改动本来没有接缝，先重构出纯函数再写判官（a0407a9d 的教训）
   ['59e2f2d', 'exp/regress/cand_codebuddy_banner.test.mjs'],
   ['55a80a3f', 'exp/regress/cand_writeback_receipt.test.mjs'],
