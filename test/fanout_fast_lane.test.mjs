@@ -44,11 +44,12 @@ it('--fast 是开关位：必须在 join 成任务文本之前抠掉', () => {
 });
 
 it('--fast 放宽内联上限（默认 12000 装不下两个 300 行模块，实测会答「未读未答」）', () => {
-  assert.match(cli, /inlineCap: fastFlag \? 60000/);
+  // 2026-12-04 起 --fast 不再是唯一入口：默认选路选中读不到仓库的通道时也要内联（autoPick.inline）
+  assert.match(cli, /inlineCap: \(fastFlag \|\| \(autoPick && autoPick\.inline\)\) \? 60000/);
 });
 
 it('--fast 的 HTTP 父审有硬超时，不重演挂 5 分钟', () => {
-  assert.match(cli, /reviewTimeoutMs: fastFlag[^\n]*90000/);
+  assert.match(cli, /reviewTimeoutMs: \(fastFlag \|\| \(autoPick && autoPick\.inline\)\)[^\n]*90000/);
 });
 
 it('cli-spec 认 --fast，否则 strict 护栏直接拒跑', () => {

@@ -1,0 +1,9 @@
+{
+  "ref": 4,
+  "total": 4,
+  "stub": 0,
+  "at": "2026-12-04T17:31:57+08:00",
+  "by": "remeasure",
+  "judge": "dispatch/mines/decompress/judge.cjs",
+  "source": "本轮实测：参考 4/4、空壳 0/4；不依赖网络或真 Client"
+}
