@@ -41,6 +41,8 @@ function walk(dir, out = []) {
     // 早期版本这里多写了一个 `/\.js$/` 条件，把 MG 自己的 .test.mjs 全过滤掉了 ——
     // 于是「MG 有 234 个绿测试」被报成 "scanned 0"（工具骗了我一次）。
     else if (/\.(?:test|spec)\.[cm]?js$/.test(e.name)) out.push(p);
+    // 外部仓（如 undici）的测试直接叫 test/timers.js，没有 .test 后缀 —— 只认后缀就永远只看到 7 个 jest 风格文件。
+    else if (path.basename(dir) === 'test' && /\.(?:js|mjs|cjs)$/.test(e.name)) out.push(p);
   }
   return out;
 }
