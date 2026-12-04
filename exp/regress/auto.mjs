@@ -32,7 +32,7 @@ const arg = (name, dflt = '') => {
 const KNOWN = [
   ['3ccc5811', 'exp/regress/cand_grants_expired.test.mjs'],
   ['dd947f3f', 'exp/regress/cand_labelizer_readbase.test.mjs'],
-  ['6403f354', 'exp/regress/cand_gate_gatelog.test.mjs'],
+  ['6403f354', 'd7e667e6', 'exp/regress/cand_gate_gatelog.test.mjs'],
   ['2a316a5d', 'exp/regress/cand_index_fixture.test.mjs'],
   ['5fda026c', 'exp/regress/cand_writeback_eol.test.mjs'],
   ['59e2f2d', 'exp/regress/cand_codebuddy_banner.test.mjs'],
