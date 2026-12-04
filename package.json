@@ -1,6 +1,6 @@
 {
   "name": "orchestra",
-  "version": "0.2.0-alpha",
+  "version": "0.3.0",
   "private": false,
   "type": "module",
   "description": "本机 AI 协作台：把任务派给真实在跑的多个 AI 客户端，产出收回、契约校验、预算记账、提案审阅；判定走三值字节码机、凭证可复算。零依赖、零服务。",
@@ -17,6 +17,8 @@
     "node": ">=20.11.0"
   },
   "bin": {
+    "mg": "./atwo.mjs",
+    "atwo": "./atwo.mjs",
     "orch": "./orch.mjs",
     "orch-db": "./store.mjs",
     "orch-peer": "./pair.mjs",
@@ -25,11 +27,15 @@
   "main": "./lib/store.mjs",
   "exports": {
     ".": "./lib/store.mjs",
+    "./api": "./lib/public-api.mjs",
     "./store": "./lib/store.mjs",
     "./reply": "./lib/reply.mjs",
     "./contract": "./lib/contract.mjs"
   },
   "files": [
+    "atwo.mjs",
+    "mg",
+    "mg.cmd",
     "orch.mjs",
     "orchestra.mjs",
     "store.mjs",
@@ -39,13 +45,28 @@
     "resume.mjs",
     "agents/",
     "lib/",
+    "owta/",
+    "rebellion/",
+    "signin/",
+    "dispatch/",
+    "caretaker/",
+    "assay/",
+    "graft/",
+    "packages/",
     "collab/PLAYBOOK.md",
     "collab/SHARED.md",
     "collab/authority.json",
     "fixtures/",
     "test/",
     "eval/",
+    "vm/",
+    "tools/",
+    "score/",
     "README.md",
+    "SETUP.md",
+    "ONBOARDING.md",
+    "KNOWN-LIMITS.md",
+    "docs/decisions/",
     "LICENSE"
   ],
   "scripts": {

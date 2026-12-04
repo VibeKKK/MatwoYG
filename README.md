@@ -1,10 +1,71 @@
 # Atwo
 
-> **0.2.0-alpha**（2026-11-17） · 装：[SETUP.md](SETUP.md) · 边界：[KNOWN-LIMITS.md](KNOWN-LIMITS.md) · 决策记录：[docs/decisions/](docs/decisions/)
+> **0.3.0**（2026-12-04） · 装：[SETUP.md](SETUP.md) · 边界：[KNOWN-LIMITS.md](KNOWN-LIMITS.md) · 决策记录：[docs/decisions/](docs/decisions/)
 
 **给 AI 用的任务编排与验收 CLI。** 把一个大任务切成互不踩的小份，并行派给真实在跑的多个 AI 客户端（CodeBuddy / Trae / WorkBuddy / Ollama），收回来的每一份都要过三层闸门，最后给一句机器能读的结论。
 
 一句话定位：**效率优先。** 派一件活的成本（写 prompt + 等 + 验收）摊在一件事上是亏的，摊到十件事上才有意义；验收是兜底，不是卖点。
+
+---
+
+## 5 分钟：不用装任何 AI 客户端
+
+整套东西最贵的那一半（派活）需要通道；但**判真伪的那一半不需要**。没有 key、没有 CodeBuddy/Trae/ollama，也能立刻用起来：
+
+```bash
+git clone <本仓库> && cd <clone 出来的目录>
+node atwo.mjs audit "我改了 lib/lanes.mjs:32，那处判据现在会误杀"
+```
+
+```
+✓ 过 · 1 处引用全部落地（文件在、行号在范围内）
+
+  ✓  lib/lanes.mjs:32
+
+说明：这里只核「文件在不在、行号超没超」这类机械事实，不判内容对不对。
+```
+
+把 AI 给你的那段回答贴进去（或 `cat answer.md | node atwo.mjs audit`），它只会给你三种结果：
+
+| 退出码 | 结论 | 含义 |
+|---|---|---|
+| 0 | ✓ 过 | 每一处「文件:行」都真的存在 |
+| 4 | ✗ 不过 | 至少一处文件不存在、或行号超出文件长度 —— 也就是**编的** |
+| 3 | ? 判不了 | 一处引用都没有，或只给了文件名没给行号 |
+
+同一套判定也是可以 import 的库：
+
+```js
+import { auditText, inspectVerdict, verdictOfConfidence } from 'orchestra/api';
+
+const a = auditText({ text: '见 lib/lanes.mjs:99999', cwd: process.cwd() });
+if (a.grade === 'fail') console.error('这段回答里有编造的引用：', a.counts);
+```
+
+`auditText` 判引用、`inspectVerdict` 读已落盘的判定产物（不改票）、`verdictOfConfidence` 把一组读数压成 high/mid/low 三档。三个函数都不调 LLM、不发网络请求 —— 所以它们可以被单测、可以被复算、可以在 CI 里跑。
+
+## 账本长什么样
+
+```bash
+node atwo.mjs cost --report --days 30
+```
+
+```
+账本报表 · 最近 30 天 · 6833 条（全本 9560 条）
+
+先说这份账的可信度：
+  · 没采到 usd/token 的记录 301/6833（4%）
+  · source 为 unknown 的 286 条 · 零耗时记录 3151 条
+  · usd/token 大体采到了，但 46% 的记录耗时是 0（起止同一毫秒）——
+    平均耗时那一列被这些零耗时拉低了，看单条最慢更可靠
+
+按通道（调用次数排序）：
+  codebuddy       4830 次   均 568ms     最慢 147432ms   $20.0254
+  trae            286 次    均 61ms      最慢 17410ms
+  deepseek        109 次    均 9461ms    最慢 33653ms    $0.0369
+```
+
+报表第一段永远是「这份账可信到什么程度」。理由很直接：**只有好数字的报表比没有报表更危险**。上面那份账的 `usd` 能看，因为多数记录带着 usage；但平均耗时不能看，因为近一半记录起止在同一毫秒。同一份文件里同时写着「能信什么」和「不能信什么」，才叫账本。
 
 ---
 
