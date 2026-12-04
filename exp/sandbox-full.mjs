@@ -47,6 +47,16 @@ export function makeSandbox (candFile, targetRel) {
   return tmp
 }
 
+
+export function makeSandboxCopy (candFile, targetRel) {
+  // 整棵复制（除 node_modules）：junction 会让 require('..') 走回真仓，候选永远用不上
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'udcpy-'))
+  fs.cpSync(UD, tmp, { recursive: true, filter: (src) => path.basename(src) !== 'node_modules' })
+  try { fs.symlinkSync(path.join(UD, 'node_modules'), path.join(tmp, 'node_modules'), 'junction') } catch {}
+  fs.copyFileSync(candFile, path.join(tmp, targetRel))
+  return tmp
+}
+
 export function runTest (tmp, testRel) {
   const r = cp.spawnSync(process.execPath, ['--test', testRel], { cwd: tmp, encoding: 'utf8', timeout: 600000 })
   const out = (r.stdout || '') + (r.stderr || '')
@@ -66,7 +76,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log('用法：node exp/sandbox-full.mjs --target lib/xxx/y.js --test test/y.js --cand <候选文件>')
     process.exit(3)
   }
-  const tmp = makeSandbox(cand, targetRel)
+  const tmp = process.argv.includes('--copy') ? makeSandboxCopy(cand, targetRel) : makeSandbox(cand, targetRel)
   const r = runTest(tmp, testRel)
   console.log(JSON.stringify({ target: targetRel, test: testRel, passed: r.passed, failed: r.failed, tests: r.tests, failNames: r.failNames }))
   if (process.argv.includes('--keep')) console.log('sandbox=' + tmp)
