@@ -69,11 +69,19 @@ class ProxyAgent extends DispatcherBase {
 
   dispatch (opts, handler) {
     const headers = Array.isArray(opts.headers) ? opts.headers.slice() : Object.entries(opts.headers || {}).flat()
-    const setHeader = (n, v) => { for (let i = 0; i < headers.length; i += 2) { if (String(headers[i]).toLowerCase() === n) { headers[i + 1] = v; return } } headers.push(n, v) }
-    setHeader("host", this.proxy.uri.host)
-    if (this.proxy.token) setHeader("proxy-authorization", "Bearer " + this.proxy.token)
-    else if (this.proxy.auth) setHeader("proxy-authorization", "Basic " + Buffer.from(this.proxy.auth).toString("base64"))
-    for (const k of Object.keys(this.proxy.headers)) setHeader(k, this.proxy.headers[k])
+    const at = (n) => { for (let i = 0; i < headers.length; i += 2) if (String(headers[i]).toLowerCase() === n) return i; return -1 }
+    const ensure = (n, v) => { if (at(n) === -1) headers.push(n, v) }
+
+    // throwIfProxyAuthIsSent: 代理凭据只能由 agent 给
+    if (at("proxy-authorization") !== -1) {
+      throw new InvalidArgumentError("Proxy agent does not support proxy-authorization header")
+    }
+    // host 缺了才补，补的是目标站点的 host（不是代理的）
+    if (at("host") === -1) headers.push("host", new URL(opts.origin).host)
+
+    if (this.proxy.token) ensure("proxy-authorization", "Bearer " + this.proxy.token)
+    else if (this.proxy.auth) ensure("proxy-authorization", "Basic " + Buffer.from(this.proxy.auth).toString("base64"))
+    for (const k of Object.keys(this.proxy.headers)) ensure(k, this.proxy.headers[k])
     return this.client.dispatch({ ...opts, headers }, handler)
   }
   close () { return this.client ? this.client.close() : Promise.resolve() }
