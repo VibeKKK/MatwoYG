@@ -29,6 +29,7 @@ const TARGETS = [
   // 第二形态：修复没留下可 import 的接缝，就驱动命令行测「用户可见的效果」
   ['6403f354', 'exp/regress/cand_gate_gatelog.test.mjs'],
   ['d7e667e6', 'exp/regress/cand_alert_dedupe_memory.test.mjs'],
+  ['b0d21c9', 'exp/regress/cand_reputation_mech_votes.test.mjs'],
   // 第三形态：改动本来没有接缝，先重构出纯函数再写判官（a0407a9d 的教训）
   ['59e2f2d', 'exp/regress/cand_codebuddy_banner.test.mjs'],
   ['55a80a3f', 'exp/regress/cand_writeback_receipt.test.mjs'],
