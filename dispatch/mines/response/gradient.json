@@ -1,0 +1,6 @@
+{
+  "ref": 9, "total": 9, "stub": 1,
+  "at": "2026-12-04T17:41:13+08:00", "by": "remeasure",
+  "judge": "dispatch/mines/response/judge.cjs",
+  "source": "参考 9/9、空壳 1/9；纯内存构造，不发请求"
+}
