@@ -67,7 +67,15 @@ class ProxyAgent extends DispatcherBase {
     }
   }
 
-  dispatch () { throw new Error('未实现：dispatch') }
+  dispatch (opts, handler) {
+    const headers = Array.isArray(opts.headers) ? opts.headers.slice() : Object.entries(opts.headers || {}).flat()
+    const setHeader = (n, v) => { for (let i = 0; i < headers.length; i += 2) { if (String(headers[i]).toLowerCase() === n) { headers[i + 1] = v; return } } headers.push(n, v) }
+    setHeader("host", this.proxy.uri.host)
+    if (this.proxy.token) setHeader("proxy-authorization", "Bearer " + this.proxy.token)
+    else if (this.proxy.auth) setHeader("proxy-authorization", "Basic " + Buffer.from(this.proxy.auth).toString("base64"))
+    for (const k of Object.keys(this.proxy.headers)) setHeader(k, this.proxy.headers[k])
+    return this.client.dispatch({ ...opts, headers }, handler)
+  }
   close () { return this.client ? this.client.close() : Promise.resolve() }
   destroy (err) { return this.client ? this.client.destroy(err) : Promise.resolve(err) }
 }
