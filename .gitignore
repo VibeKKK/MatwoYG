@@ -45,9 +45,13 @@ collab/.armed
 reviews/
 .atw/patches/
 .atw/merges/
+.atw/builds/
+.atw/bench/
 .atw/inbox/
 .atw/tasks/
 .atw/fanout/
+.atw/archive/
+.atw/nightly/
 .atw/queue/
 .atw/army/
 .atw/workspace/

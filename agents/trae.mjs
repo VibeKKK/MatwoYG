@@ -9,7 +9,10 @@ import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const PORT = Number(process.env.TRAE_CDP_PORT || 9223);
+// 2026-12-01 定案：Trae 的 CDP 一直开在 9222（tools/trae-debug.cmd 就是按 9222 起的），
+// 而这里默认 9223 → ensureTrae 永远认为「没在跑」，拉起一个被单实例锁吞掉的第二进程，等满 90s 硬超时。
+// 这就是 197s / 25s / 30s 三次「空占位」的总根因。
+const PORT = Number(process.env.TRAE_CDP_PORT || 9222);
 const SEL_EDIT = '[contenteditable="true"]';
 const TRAE_EXE = process.env.TRAE_EXE || 'D:\\code app\\ai code\\Trae CN\\Trae CN.exe';
 // 三通道共享工作区（2026-11-14 用户指定）：需要跨通道协作时传 opts.shared=true 就走这里
@@ -70,8 +73,33 @@ export async function restartTrae({ port = PORT, exe = TRAE_EXE, waitMs = 90000 
   try {
     spawn('taskkill', ['/F', '/IM', 'Trae CN.exe'], { windowsHide: true, stdio: 'ignore' });
   } catch { /* kill 失败也让后面 spawn 试一次 */ }
-  await sleep(5000);
-  return ensureTrae({ port, exe, waitMs });
+  // 2026-12-04 实测：taskkill 后只等 5 秒就 spawn，新实例会因为单实例锁/残留 IPC 直接退出
+  // （进程表里一个 Trae CN.exe 都不剩、9222 无监听），随后 attachAgent 报
+  // `no target matching "Agent"; have: `（空列表）—— 一次失败的重启比不重启更糟。
+  // 三处改：① 杀掉后等 8 秒；② spawn 起不来就用 CIM 再拉一次（CIM 起的进程父进程是
+  // WmiPrvSE，不受调用方进程树回收，本次实测就是这么救回来的）；③ 端口起来后还要等
+  // Agent 面板目标出现，否则 attach 立刻空列表失败。
+  await sleep(8000);
+  const first = await ensureTrae({ port, exe, waitMs: Math.min(45000, waitMs) }).catch((e) => ({ error: e }));
+  if (first && first.started) {
+    await waitForTarget(port, 'Agent', waitMs).catch(() => null);
+    return first;
+  }
+  const dir = String(exe).replace(/[\\/][^\\/]+$/, '');
+  const psCmd = "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '\"" + exe + "\" --remote-debugging-port=" + port + "'; CurrentDirectory = '" + dir + "' } | Out-Null";
+  try {
+    spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', psCmd],
+      { windowsHide: true, stdio: 'ignore', detached: true }).unref();
+  } catch { /* 两条路都失败就如实抛下面的错 */ }
+  const t0 = Date.now();
+  while (Date.now() - t0 < waitMs) {
+    await sleep(500);
+    if (await portOpen(port)) {
+      await waitForTarget(port, 'Agent', waitMs).catch(() => null);
+      return { started: true, port, waitedMs: Date.now() - t0, by: 'cim' };
+    }
+  }
+  throw new Error('重启 Trae 失败：' + waitMs + 'ms 内 ' + port + ' 没监听（spawn 与 CIM 两条路都试过）');
 }
 
 /** 文档里可能有多个 contenteditable（搜索框、重命名框…），取尺寸最大的那个当输入框 */
@@ -146,11 +174,14 @@ async function clearInput(c) {
 
 /** 把文字写进输入框：派发 paste 事件（Lexical 只认这条），然后轮询等 DOM 更新 */
 async function typeInto(c, text) {
+  if (process.env.TRACE_TRAE === '1') console.error('[trace] typeInto hit len=' + String(text).length);
   // 用 CDP 真键盘输入（Input.insertText），不用合成 paste 事件：
   // 合成事件只改 DOM，不更新 Slate 内部状态，导致随后的 Enter 不触发提交。
   const ok = await focusEditor(c);
   if (!ok) throw new Error('Trae 输入框不见了（面板切走了？）');
-  try { await clearInput(c); } catch { }
+  try { await clearInput(c); } catch (e) { if (process.env.TRACE_TRAE === '1') console.error('[trace] clearInput 抛错: ' + e.message); }
+  // 2026-12-01：窗口在后台时 Input.insertText 会静默丢弃（实测输入框只剩一个换行、发送键 disabled）
+  try { await c.call('Page.bringToFront'); } catch { }
   await focusEditor(c);
   const lines = String(text).split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
@@ -193,17 +224,21 @@ async function waitForTarget(port, titlePart, timeoutMs = 90000) {
       const titles = [titlePart].concat(AGENT_TITLE_PARTS);
       const hit = list.find(t => t.type === 'page' && titles.some(p => p && (t.title || '').includes(p)))
         || list.find(t => t.type === 'page' && String(t.url || '').includes(AGENT_URL_PART));
+      if (process.env.TRACE_TRAE === '1' && !globalThis.__wt) { globalThis.__wt = 1; console.error('[trace] waitForTarget 心跳 first'); }
       if (hit) return hit;
     } catch { /* 端口刚开、/json/list 还没就绪 */ }
-    await sleep(700);
+    await sleep(200);   // 2026-12-01：700→200，秒级验收
   }
   throw new Error(`等了 ${timeoutMs}ms 也没见到 "${titlePart}" 目标（也没找到 url 含 ${AGENT_URL_PART} 的页面）；当前有: ` + last.map(t => (t.title || '(空)') + ' <' + String(t.url || '').slice(-40) + '>').join(' | '));
 }
 
 /** 连 Agent 面板：title 对不上时按 URL 兜底 —— 标题是界面文案，URL 才是身份。 */
 async function attachAgent(port) {
-  try { return await attach(port, 'Agent'); }
-  catch { return await attachUrl(port, AGENT_URL_PART); }
+  if (process.env.TRACE_TRAE === '1') console.error('[trace] attachAgent 前');
+  // 2026-12-01：先按 URL 认（solo-lite 是身份），再退 title。
+  // 反过来的话，多页面时常挂到「标题含 Agent 但内容为空」的那个，读回空串（实测 197s 空占位）。
+  try { return await attachUrl(port, AGENT_URL_PART); }
+  catch { return await attach(port, 'Agent'); }
 }
 
 /**
@@ -249,6 +284,7 @@ const SER_TEXT = `(() => {
  *  @param {{quietMs?: number, maxMs?: number}} [opts] quietMs 默认 2500，maxMs 默认 30000
  *  @returns {Promise<{ok: boolean, waitedMs: number}>} ok=false 表示是超时放行，不是成功 */
 async function waitSettled(c, opts = {}) {
+  if (process.env.TRACE_TRAE==='1') console.error('[trace] waitSettled 进入');
   const quiet = opts.quietMs ?? 2500;
   const max = opts.maxMs ?? 30000;
   const t0 = Date.now();
@@ -557,10 +593,14 @@ const commonPrefixLen = (a, b) => {
  * @param {string} prompt
  * @param {{timeoutMs?:number, settleMs?:number, port?:number}} opts
  */
-export async function askTrae(prompt, opts = {}) {
+export async function askTrae(
+  prompt, opts = {}) {
+  if (process.env.TRACE_TRAE === '1') console.error('[trace] askTrae 进入');
   if (!prompt || !String(prompt).trim()) throw new Error('prompt 为空');
   const timeoutMs = Math.max(opts.timeoutMs ?? 240000, 30000);
-  const settleMs = opts.settleMs ?? 3500;   // busy 判断已收窄到页尾，不需要长等
+  const settleMs = opts.settleMs ?? 800;
+  // 「多久没有任何新回合算失联」—— 默认 20 秒（2026-12-04 由 45000 下调，实测依据见下面用法处）。
+  const STALE_MS = Number(process.env.ORCH_TRAE_STALE_MS || 20000);   // 2026-12-01：3500→800（Trae 复用同一 turn 只改文本，长 settle 白等）   // busy 判断已收窄到页尾，不需要长等
   // 确保 Trae 在跑（没跑就带干净环境拉起来，避免 ELECTRON_RUN_AS_NODE 把它变成 node 进程）
   // 2026-11-13 加（rank2）：`--no-autostart` / ORCH_TRAE_NO_AUTOSTART=1 关掉自动拉起。
   // 用户手动开着 Trae 干别的事时，自动拉起会插一个新窗口抢焦点。
@@ -602,7 +642,10 @@ export async function askTrae(prompt, opts = {}) {
     //   · 回合数 >= 阈值 → 自动开新会话，再发（不然这一问必等 45 秒 ESTALE）
     //   · ORCH_TRAE_NEW_CHAT=1 强制每次新会话；ORCH_TRAE_NEW_CHAT=0 完全禁用
     const newChatEnv = process.env.ORCH_TRAE_NEW_CHAT;
-    const maxTurns = Number(process.env.ORCH_TRAE_MAX_TURNS || 10) || 10;
+    const maxTurns = Number(process.env.ORCH_TRAE_MAX_TURNS || 6) || 10;
+    // 2026-12-02：默认从 10 降到 6。Trae 的会话区是虚拟列表，DOM 只保留最近 5–13 条回合；
+    // 阈值取 10 会正好撞进虚拟化区间 → turns 永久封顶 → 走「45 秒无新回合」分支（实测一次 63s）。
+    // 取 6 让它提前换会话，绕开那条分支。
     let turnsBefore = 0;
     try {
       const pre = await readAnswers(c);
@@ -717,6 +760,7 @@ export async function askTrae(prompt, opts = {}) {
     //   · busy 变 false —— 实测先 busy ~2 秒表示收到，然后空档，内容之后才流进来；
     //   · 回合数增长 —— Trae 的会话列表是**虚拟化**的，DOM 里只保留最近约 5 条，
     //     回合数到 5 就不再涨（实测卡在 turns=5(base 5)），此时回答其实已经到了。
+    if (process.env.TRACE_TRAE === '1') console.error('[trace] 主路径进入（typeInto 之前的所有前置已过）');
     const DEBUG = process.env.ORCH_DEBUG_TRAE === '1';
     const HARD_TIMEOUT = timeoutMs;
     let recovered = 0;   // 已用过的自愈级数：0 未用 / 1 开新对话 / 2 重启客户端
@@ -783,9 +827,30 @@ export async function askTrae(prompt, opts = {}) {
     // （会话被切走/重排），`grew` 判据（2 > 10）为假 → 最终取到的答案是空串（实测 len=0）。
     let capturedText = '';
     let source0 = '';
+    // 2026-12-04 新增：面板重挂载自愈。实测（连问两次同一句）：Trae 把会话列表切走/重载
+    // webview 时 div.turn 会归零，而我们的 CDP 连接还挂在旧 document 上 —— 之后一直是
+    // turns=0 len=0 busy=false，最后被当成「agent 子进程已死」去重启客户端，把本来能用的
+    // 客户端也弄死了。这里改成：空面板持续 6 秒就重连一次，最多两次，不消耗恢复级数。
+    let blankSince = 0;
+    let reattaches = 0;
     while (Date.now() - t0 < HARD_TIMEOUT) {
       await sleep(700);
       const ans = await readAnswers(c);
+      // 空面板自愈（见上面 blankSince 的注释）：重连 CDP 并把基线重读成当前页面的样子。
+      if (!(ans.turns > 0) && !String(ans.text || '').trim()) {
+        if (!blankSince) blankSince = Date.now();
+        else if (Date.now() - blankSince > 6000 && reattaches < 2) {
+          reattaches += 1;
+          blankSince = 0;
+          try { c.close(); } catch { }
+          c = await attachAgent(opts.port ?? PORT);
+          baseAns = await readAnswers(c);
+          console.error('[重挂载] 面板回合归零超过 6s，已重连 CDP 并重读基线（第 ' + reattaches + ' 次）');
+          continue;
+        }
+      } else {
+        blankSince = 0;
+      }
     // 选「本次新产生」的那条回合：指纹不在 baseFps 里，且文本不像 prompt 本身
     try {
       // 同 781 行那处的理由：> 20 会把「收到」这类短回答挡在外面，让 capturedText 永远是空。
@@ -800,11 +865,10 @@ export async function askTrae(prompt, opts = {}) {
       // 若把它当完成信号，就会在 3.5 秒后 break、抽出空答案（实测 ok=false len=0 src=container）。
       // 所以要求容器文本长度必须超过 prompt 本身，才算真有回答。
       const promptLen = String(prompt).length;
-      const changed = !!ans.text && ans.text !== baseAns.text && ans.text.length > promptLen + 5;
-      // 盲区修复：如果两次问的是同一句话、答案也一模一样，文本指纹就不会变。
+      const grewText = !!ans.text && ans.text !== baseAns.text && String(ans.text).length > (String(baseAns.text || '').length + 5) && !looksEcho(ans.text);
+      const changed = grewText || (!!ans.text && ans.text !== baseAns.text && ans.text.length > promptLen + 5);
       // 这时用「回合数变多」或「确实忙过一轮 + 当前有文本」作为补充证据。
-      const grew = ans.turns > baseAns.turns;
-      // 第三信号（2026-11-13 新增，解决新对话判据失灵）：
+      const grew = ans.turns > baseAns.turns || grewText;
       // 新建任务后 Trae 的会话区是 Virtuoso 虚拟列表，`.task-session-content .ai-chat`
       // 这一层 textContent 为空（消息在虚拟滚动容器里尚未挂载），于是 turns 恒 0、text 恒空，
       // 判据等 45 秒也等不到。这里改用整页文本增长作为证据 —— 页面文本一定包含答案。
@@ -896,7 +960,10 @@ export async function askTrae(prompt, opts = {}) {
       }
       // 快速失败：45 秒内既没新回合、文本也没变 —— 说明 Trae 没接这轮
       // （典型两种：会话已满到虚拟化上限、或答案与上一轮完全相同导致指纹不变）
-      if (!active && Date.now() - t0 > 45000) {
+      // 2026-12-04：45 秒 → 20 秒（可配 ORCH_TRAE_STALE_MS）。实测正常成功 18.9 秒、
+      // 失败时是「面板归零/发送没被接」这类**立刻就能看出来**的事，等 45 秒纯属白等；
+      // 一个父审调用白等 45 秒 × 多轮，就是把整轮 fanout 拖到超时。
+      if (!active && Date.now() - t0 > STALE_MS) {
         // 两级自愈。原来的「开新对话」只治会话满，治不了 agent 子进程死亡：
         // 2026-11-15 实测 agent 死后输入能打字、发送能清空、对话区永不出现新回合 —— 只有重启能救。
         const maxRecover = Number(process.env.ORCH_TRAE_RECOVER_LEVEL || 2) || 2;
@@ -1141,7 +1208,7 @@ export const SEL = {
   // 2026-11-14 实测（决定性）：message-list-cache-item 是**会话级外壳**（一个 cache-item 就是一整段对话，
   // 实测 textContent 达 28,499 字符、含 50 个 <pre>），拿它当「一条回合」必然取到上一条/半截 → 这就是串题的根因。
   // 真正的单条消息容器是 div.turn（子节点含 turn__user-message 与 div.markdown-renderer）。
-  turn: ['div.turn', 'div.message-list-cache-item', 'div.turn__agent-message', '[class*="turn__agent-message"]', '[data-testid*="agent-message"]'],
+  turn: ['p.markdown-p', 'div.markdown-renderer p', 'div.turn', 'div.turn__agent-message'],
   // 回合内的 markdown 渲染容器（答案取最后一个）
   renderer: ['div.markdown-renderer', '[class*="markdown-renderer"]', '[class*="markdown-body"]'],
   // 输入框（可编辑区）
@@ -1336,7 +1403,8 @@ export async function peekTrae(opts = {}) {
  *
  * 协议与 agents/doubao.mjs 一致：写 task → 只发一句含两个绝对路径的短指令 → 轮询 result。
  */
-export async function askTraeFile(taskPrompt, opts = {}) {
+export async function askTraeFile(
+taskPrompt, opts = {}) {
   if (!taskPrompt || !String(taskPrompt).trim()) throw new Error('taskPrompt 为空');
   // 2026-11-14 用户换区：trae 的工作区统一到这里。
   // opts.shared=true 时改用三通道共享区（跨通道协作/特殊需求时用）。

@@ -229,20 +229,61 @@ const SNAP_JS = `(() => {
 // 所以模型名那一行是可选的 —— 缺了就用我们钉的那个（pinnedModel），不算失败。
 // 实测尾部形状：`共消耗` / `0.03` / `DeepSeek-V4.1-Flash` / `23:51` —— 模型名与时间戳都在，
 // 但两者不一定同时出现（早先一次只有 模型名，另一次只有时间）,所以后面最多吞两行再判。
-const FOOTER_RE = /\n+共消耗\s*\n\s*([\d.]+)\s*((?:\n+[^\n]{0,40}){0,2})\s*$/;
+// 2026-12-04 改（正则 → 按行切）：原来的 FOOTER_RE 只认「共消耗 / 一个数 / 最多两行尾巴」
+// 这一种形状，实测真跑回来的是「共消耗 / 0 / 0.02 / 快速」—— 两个数字，正则不匹配，
+// 于是整张消耗卡原样进了产物（addedText=17 字符，下游会当成答案）。
+// 现在不再猜形状：从**最后一个**「共消耗」整行处切到尾，都算回执区。
+const FOOTER_MARK = '共消耗';
 const CLOCK_ONLY = /^\d{1,2}:\d{2}(:\d{2})?$/;
 
+const NOISE_WORD = /^(快速|深度思考|正常模式|默认|标准|智能|极速|会员|免费)$/;
+/**
+ * 切出「正文 / 回执」两段。判据不是「出现过共消耗」，而是「最后一段长得像回执」：
+ *   · 「共消耗」在最后 6 行内；
+ *   · 它后面每一行都是数字 / 时间戳 / 档位界面词 / ASCII 模型名；
+ *   · 至少有一个数字行（消耗额）。
+ * 三条同时成立才切。实测反例：正文里本来写着「共消耗 0.03 后面还有正文」，
+ * 那种尾巴里有散文行 → 不切，正文一字不动（test/workbuddy_reply 里钉着这条）。
+ */
+export function splitFooter(raw) {
+  const lines = String(raw || '').replace(/\r/g, '').split('\n');
+  let at = -1;
+  for (let i = lines.length - 1; i >= 0 && i >= lines.length - 6; i--) {
+    if (lines[i].trim().indexOf(FOOTER_MARK) === 0) { at = i; break; }
+  }
+  if (at < 0) return { body: lines.join('\n'), tail: [] };
+  const tail = lines.slice(at + 1);
+  const nonEmpty = tail.map((x) => x.trim()).filter(Boolean);
+  const isAttr = (t) => /^[\d.]+$/.test(t) || CLOCK_ONLY.test(t) || NOISE_WORD.test(t) || /^[A-Za-z0-9][A-Za-z0-9 ._+\-]{0,39}$/.test(t);
+  const hasNum = nonEmpty.some((t) => /^[\d.]+$/.test(t));
+  if (!hasNum || !nonEmpty.every(isAttr)) return { body: lines.join('\n'), tail: [] };
+  return { body: lines.slice(0, at).join('\n'), tail: tail };
+}
+
 export function parseFooter(raw) {
-  const m = String(raw || '').replace(/\r/g, '').match(FOOTER_RE);
-  if (!m) return { units: null, model: null };
-  const tail = String(m[2] || '').split('\n').map((x) => x.trim()).filter((x) => x && !CLOCK_ONLY.test(x));
-  const units = Number(m[1]);
-  return { units: Number.isFinite(units) ? units : null, model: tail[0] || null };
+  const s = String(raw || '').replace(/\r/g, '');
+  const { tail } = splitFooter(s);
+  if (!tail.length) {
+    // 单行形（「共消耗 0.03 GLM-5.3」）才认；多行里出现过「共消耗」但尾巴不像回执，
+    // 说明那是正文里的一句话 —— 不能从正文里抠数字当消耗额（会让账本凭空多一笔）。
+    const lines = s.split('\n').filter((x) => x.trim());
+    if (lines.length === 1) {
+      const m = lines[0].match(/^共消耗\s*([\d.]+)(?:\s+(\S+))?$/);
+      if (m) return { units: Number(m[1]), model: m[2] || null };
+    }
+    return { units: null, model: null };
+  }
+  // 「快速 / 深度思考 / 正常模式」是工作量档位的界面词，不是模型名 —— 记进 model 会把账本弄脏。
+  const kept = tail.map((x) => x.trim()).filter((x) => x && !NOISE_WORD.test(x));
+  const nums = kept.filter((x) => /^[\d.]+$/.test(x));
+  const rest = kept.filter((x) => !/^[\d.]+$/.test(x) && !CLOCK_ONLY.test(x));
+  const units = nums.length ? Number(nums[0]) : null;
+  return { units: Number.isFinite(units) ? units : null, model: rest[0] || null };
 }
 
 export function cleanReply(raw) {
   if (!raw) return '';
-  const lines = String(raw).replace(/\r/g, '').replace(FOOTER_RE, '').split('\n').map((l) => l.trim());
+  const lines = splitFooter(raw).body.split('\n').map((l) => l.trim());
   const kept = lines.filter((l) => !CHROME_LINE.test(l) && !/^[-*]?\s*(任务|耗时|结果|产出长度|\/记忆)\s*[:：]/.test(l));
   return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
