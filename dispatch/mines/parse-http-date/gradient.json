@@ -2,7 +2,7 @@
   "ref": 6,
   "total": 6,
   "stub": 0,
-  "at": "2026-12-03T14:03:56.996Z",
-  "by": "历史实测",
-  "source": "round19 实测（空壳 0/6）"
+  "at": "2026-12-04T07:14:48.970Z",
+  "by": "remeasure",
+  "judge": "judge.mjs"
 }

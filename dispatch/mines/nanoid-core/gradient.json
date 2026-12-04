@@ -2,7 +2,7 @@
   "ref": 43,
   "total": 43,
   "stub": 11,
-  "at": "2026-12-03T14:03:56.996Z",
-  "by": "历史实测",
-  "source": "exp:nanoid-43of43"
+  "at": "2026-12-04T07:14:50.937Z",
+  "by": "remeasure",
+  "judge": "judge.mjs"
 }

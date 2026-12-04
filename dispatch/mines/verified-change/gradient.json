@@ -2,7 +2,7 @@
   "ref": 16,
   "total": 16,
   "stub": 0,
-  "at": "2026-12-03T14:03:56.999Z",
-  "by": "历史实测",
-  "source": "owta mine 实测（seed 0/16 对 16/16）"
+  "at": "2026-12-04T07:14:49.201Z",
+  "by": "remeasure",
+  "judge": "judge.mjs"
 }
