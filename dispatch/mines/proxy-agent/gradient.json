@@ -1,10 +1,10 @@
 {
   "ref": 43,
   "total": 43,
-  "stub": null,
-  "at": "2026-12-04T08:18:07.811Z",
+  "stub": 0,
+  "at": "2026-12-04T08:39:37.952Z",
   "by": "remeasure",
-  "judge": "judge.cjs",
+  "judge": "exp/sandbox-full.mjs --copy",
   "mode": "copy",
-  "note": "空壳让 node --test 崩溃，沙箱不吐 JSON → 梯度未测成（不是 0/43）；待空壳改成能加载后重测"
+  "note": "空壳通过沙箱直接测得 passed 0 / failNames 8；判官包装层拿不到汇总行（node --test 中途失败时无 pass/fail 汇总），故用沙箱直读"
 }
