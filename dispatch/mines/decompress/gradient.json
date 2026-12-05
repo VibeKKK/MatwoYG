@@ -1,6 +1,12 @@
 {
-  "ref": 4, "total": 4, "stub": 0, "ours": 4,
-  "at": "2026-12-04T17:33:57+08:00", "by": "remeasure",
+  "ref": 13,
+  "total": 13,
+  "stub": 0,
+  "ours": 13,
+  "at": "2026-12-05T13:10:00+08:00",
+  "by": "drive-deepen",
   "judge": "dispatch/mines/decompress/judge.cjs",
-  "source": "参考 4/4、空壳 0/4、我们 4/4（exp/decompress/decompress.js）"
+  "drive": "dispatch/mines/decompress/drive.cjs (+9 条深度断言：多重编码逆序/分块/头处理/preserveHeaders/maxSize/204)",
+  "source": "原 4 条（gzip/deflate/br/identity）+ 深度 9 条；参考 13/13、空壳 0/13、我们 13/13",
+  "note": "两条弱断言已收紧：头处理必须 started===true；maxSize 必须报「超限」类错误 —— 否则空壳会因「什么都不发/抛任何错」侥幸得分"
 }

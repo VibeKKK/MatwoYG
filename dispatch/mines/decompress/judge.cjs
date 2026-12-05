@@ -82,13 +82,24 @@ async function run (cand) {
   return out
 }
 
+// --drive 追加 9 条深度断言（多重编码/头处理/边界/分块/maxSize），先在上游跑绿才算真契约
+const withDrive = process.argv.includes("--drive")
+async function driveExtra (cand) {
+  const r = require("node:child_process").spawnSync(process.execPath, [path.join(HERE, "drive.cjs"), cand], { encoding: "utf8", timeout: 180000 })
+  const out = String(r.stdout || "")
+  const m = out.match(new RegExp("([0-9]+) 通过 / ([0-9]+) 失败"))
+  if (!m) return { tests: 9, passed: 0, failed: 9, fail: ["深度驱动没跑起来：" + String(r.stderr || out).slice(0, 110)] }
+  const lines = out.split(String.fromCharCode(10)).map((l) => l.split(String.fromCharCode(13)).join(""))
+  return { tests: Number(m[1]) + Number(m[2]), passed: Number(m[1]), failed: Number(m[2]), fail: lines.filter((l) => l.trim().startsWith("FAIL")).map((l) => l.trim().slice(0, 100)) }
+}
 const cand = process.argv[2]
 const mode = process.argv[3] || 'json'
 if (!cand) {
   console.error('用法：node judge.cjs <候选文件> [json|text]')
   process.exit(2)
 }
-run(cand).then((r) => {
+run(cand).then(async (r) => {
+  if (withDrive) { const d = await driveExtra(cand); r.tests += d.tests; r.passed += d.passed; r.failed += d.failed; r.fail.push(...d.fail) }
   if (mode === 'json') console.log(JSON.stringify(r))
   else console.log(`decompress 判官：${r.passed}/${r.tests} 通过` + (r.fail.length ? '\n  ' + r.fail.join('\n  ') : ''))
   process.exit(r.failed === 0 ? 0 : 4)

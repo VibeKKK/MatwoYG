@@ -31,7 +31,9 @@ class DecompressHandler {
   #fail (err) {
     if (this.errored) return
     this.errored = true
-    if (typeof this.handler.onError === 'function') this.handler.onError(err)
+    // undici Handler 契约：错误走 onResponseError(controller, err)
+    if (typeof this.handler.onResponseError === 'function') this.handler.onResponseError(this.ctrl, err)
+    else if (typeof this.handler.onError === 'function') this.handler.onError(this.ctrl, err)
   }
 
   #flush (chunk) {
@@ -53,7 +55,8 @@ class DecompressHandler {
     const encs = ce.split(',').map((s) => s.trim()).filter(Boolean)
     const decoders = []
     let bad = false
-    for (const e of encs) {
+    // 逆序解：content-encoding 按「压缩顺序」列出，最后压上去的最先解
+    for (const e of encs.slice().reverse()) {
       if (e === 'identity') continue
       const d = makeDecoder(e)
       if (!d) { bad = true; break }
