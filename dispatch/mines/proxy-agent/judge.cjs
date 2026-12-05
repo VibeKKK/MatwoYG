@@ -43,7 +43,26 @@ if (withDrive) {
   }
 }
 
-console.log(JSON.stringify({ tests, passed, failed, failNames: failNames.slice(0, 8) }))
+if (process.argv.includes("--real")) {
+  const rr = cp.spawnSync(process.execPath, [path.join(ROOT, "exp", "proxyagent", "run-drive-real.cjs"), cand],
+    { cwd: ROOT, encoding: "utf8", timeout: 420000 })
+  const rout = String(rr.stdout || "")
+  const rm = rout.match(new RegExp("([0-9]+) 通过 / ([0-9]+) 失败"))
+  if (!rm) {
+    tests += 10
+    failed += 10
+    failNames.push("真链路断言没跑起来：" + String(rr.stderr || rout).slice(0, 110))
+  } else {
+    const rp = Number(rm[1])
+    const rf = Number(rm[2])
+    tests += rp + rf
+    passed += rp
+    failed += rf
+    for (const ln of rout.split(NL)) if (ln.trim().startsWith("FAIL")) failNames.push("真链路 " + ln.trim().slice(0, 80))
+  }
+}
+
 // 缺汇总行兜底（缺汇总行兜底）：有 ✖ 名单就按条数记全红，不记成 tests:0
-if (j.tests === 0 && Array.isArray(j.failNames) && j.failNames.length) { j.tests = j.failNames.length; j.failed = j.failNames.length; j.passed = 0 }
+if ((Number(j.tests) || 0) === 0 && Array.isArray(j.failNames) && j.failNames.length) { tests += j.failNames.length; failed += j.failNames.length; passed = Math.max(0, passed - j.failNames.length) }
+console.log(JSON.stringify({ tests, passed, failed, failNames: failNames.slice(0, 8) }))
 process.exit(tests > 0 && failed === 0 ? 0 : 4)

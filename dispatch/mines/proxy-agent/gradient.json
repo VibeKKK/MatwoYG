@@ -8,10 +8,20 @@
   "stubNote": "空壳实测：直接跑 exp/sandbox-full.mjs（与判官同参数）耗时 601s、rc=4，stdout 给出完整 JSON，8 条顶层用例全 ✖（should throw error when no uri is provided / using auth in combination with token should throw / should accept string, URL and object as options / forwards connectTimeout / connect through proxy ×2 / using Pool / path with params），无 node --test 汇总行。",
   "drive": {
     "asserts": 12,
-    "ours": 12,
-    "stub": 0,
-    "file": "dispatch/mines/proxy-agent/drive.cjs",
-    "appliesTo": "exp/proxyagent/proxy-agent.cjs（单 client 转发形态；上游真实现走 Pool/Client，不吃 clientFactory）"
+    "ours": "12/12",
+    "note": "假 client 驱动：看设计选择，不联网"
   },
-  "timeoutNote": "判官 spawnSync 原 600000ms 正好等于该跑真实耗时 → 会被斩在半路而伪装成「没输出」；已放宽到 900000ms。"
+  "timeoutNote": "判官 spawnSync 原 600000ms 正好等于该跑真实耗时 → 会被斩在半路而伪装成「没输出」；已放宽到 900000ms。",
+  "real": {
+    "asserts": 10,
+    "upstream": "10/10",
+    "ours": "10/10",
+    "note": "本地 net 假代理 + 真 Client；http 转发模式(absolute-form) 6 条 + 复用/close/https 不静默降级 4 条；https 隧道本实现未接（显式报错，不静默降级）"
+  },
+  "upstreamTest": {
+    "total": 43,
+    "ours": "本机跑不起来",
+    "note": "39 条要真起代理服务器；sandbox-full 601s 只给出 8 条顶层 ✖、无汇总行，judge 记全红不记成通过"
+  },
+  "measuredAt": "2026-12-05"
 }

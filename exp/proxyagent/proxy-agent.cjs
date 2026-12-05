@@ -33,7 +33,7 @@ class ProxyAgent extends DispatcherBase {
     this.proxy = { uri: proxyUrl, auth: opts.auth, token: opts.token, headers: buildHeaders(opts.headers) }
     this.connectTimeout = opts.connectTimeout
 
-    const factory = opts.clientFactory || opts.factory
+    const factory = opts.clientFactory || opts.factory || ((origin, options) => { const C = require("./client.js"); const Ctor = C.Client || C; const c = new Ctor(origin, options); return { dispatch (o, h) { const t = new URL(o.origin); const path = t.protocol === "http:" ? t.origin + (o.path || "/") : o.path; if (t.protocol !== "http:") throw new InvalidArgumentError("https 目标需要 CONNECT 隧道（本实现未接）"); return c.dispatch({ ...o, path }, h) }, close: () => c.close(), destroy: (e) => c.destroy(e) } })
     if (typeof factory === 'function') {
       this.client = factory(proxyUrl.origin, {
         connect: this.#buildConnector(opts.connectTimeout),
