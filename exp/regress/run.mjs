@@ -58,15 +58,25 @@ put(bad.dir, testRel);
 put(good.dir, testRel);
 
 // 3) 跑：退出码 0 = 绿
+const DLL_INIT_FAILED = 3221225794; // 0xC0000142：并行火力下 Windows 起不来新进程，不是判据红
 const runAt = (dir) => {
-  try {
-    const out = execFileSync(process.execPath, ['--test', testRel], {
-      cwd: dir, encoding: 'utf8', timeout: 120000, stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { ok: true, out };
-  } catch (e) {
-    return { ok: false, out: String((e && (e.stdout || e.message)) || '') };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const out = execFileSync(process.execPath, ['--test', testRel], {
+        cwd: dir, encoding: 'utf8', timeout: 300000, stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      return { ok: true, out };
+    } catch (e) {
+      const code = Number(e && e.status);
+      if (code === DLL_INIT_FAILED && attempt === 0) {
+        // 环境性失败：等一拍重试一次，只有同一现象第二次仍出现才算红
+        try { execFileSync(process.execPath, ['-e', 'setTimeout(()=>{},800)'], { stdio: 'ignore' }); } catch {}
+        continue;
+      }
+      return { ok: false, out: String((e && (e.stdout || e.message)) || '') + (code ? ' [code=' + code + ']' : '') };
+    }
   }
+  return { ok: false, out: '两次都起不来进程（0xC0000142）' };
 };
 
 // 4) 反向变异：把该 commit 的补丁反着打回去（这就是「把修复撤销」）

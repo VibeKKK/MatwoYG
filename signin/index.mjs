@@ -95,6 +95,40 @@ export function readLedger(root) {
   } catch (e) { return []; }
 }
 
+// ── 每天最多问几次（2026-12-05 补的闸门） ─────────────────────────────
+// 为什么要有它：AtwoTick 每 5 分钟跑一次 atwo signin，实测 12-03 问了 97 次、12-04 问了 75 次，
+// 而当初设计的「每天 3 次重试」根本不存在（memory/.signin-tries 是 2026-12-02 的死文件）。
+// 反复问的代价不是钱，是「把通道问坏」和「日志里全是同一条结论」——
+// 签到是一天一次的幂等动作，问第 4 次不会有新信息，只会多一条噪声。
+const DAY_REL = path.join('memory', 'signin-day.json');
+export const PER_DAY_DEFAULT = 3;
+
+export function dayPath(root) { return path.join(root, DAY_REL); }
+
+export function readDay(root, day) {
+  try {
+    const j = JSON.parse(fs.readFileSync(dayPath(root), 'utf8'));
+    if (!j || j.day !== day) return { day, runs: 0, byProvider: {}, lastAt: null };
+    return { day, runs: Number(j.runs) || 0, byProvider: j.byProvider && typeof j.byProvider === 'object' ? j.byProvider : {}, lastAt: j.lastAt || null };
+  } catch { return { day, runs: 0, byProvider: {}, lastAt: null }; }
+}
+
+function writeDay(root, st) {
+  try {
+    fs.mkdirSync(path.join(root, 'memory'), { recursive: true });
+    const tmp = dayPath(root) + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(st, null, 1) + String.fromCharCode(10), 'utf8');
+    fs.renameSync(tmp, dayPath(root));
+    return true;
+  } catch { return false; }
+}
+
+/** 今天此刻的本地日期（跨时区按本机算：签到是给人看的，不是给 UTC 看的）。 */
+export function todayLocal(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+
 export async function signinAll(root, opts = {}) {
   const only = opts.only ? String(opts.only).split(',').map((s) => s.trim()).filter(Boolean) : null;
   // opts.providers 只给测试用：让「先查后领 / BLOCKED 与 ALREADY 分开」这些判据能被验，而不必真发请求。
@@ -106,15 +140,41 @@ export async function signinAll(root, opts = {}) {
   if (!picked.length) return { ok: false, exit: 2, reason: '没有匹配的通道' };
 
   const started = new Date().toISOString();
+  const day = todayLocal();
+  const perDay = Math.max(1, Number(opts.maxPerDay || process.env.ATWO_SIGNIN_PER_DAY || PER_DAY_DEFAULT));
+  const dayState = readDay(root, day);
+  // 整轮闸门：今天已经问够次数就不再打端点。--status 只读不领，不受闸门限制。
+  if (!opts.statusOnly && dayState.runs >= perDay && !opts.force) {
+    return {
+      ok: true, exit: 0, at: started, skipped: true, results: [],
+      reason: '今天已经问过 ' + dayState.runs + ' 次（上限 ' + perDay + '），不再重复打端点；要强跑加 --force 或把 ATWO_SIGNIN_PER_DAY 调大',
+      summary: { total: 0, good: 0, bad: 0, newBad: 0, knownBad: 0, points: 0, perDay, runsToday: dayState.runs },
+    };
+  }
   const results = [];
   for (const p of picked) {
+    const name = p.meta.name;
+    // 单通道闸门：某些通道一天只值得问一次（WorkBuddy 的 CDP 会挂、trae 是 ALREADY）。
+    const asked = Number((dayState.byProvider || {})[name]) || 0;
+    if (!opts.statusOnly && !opts.force && asked >= perDay) {
+      results.push({ provider: name, label: p.meta.label, state: 'ALREADY', report: '今天已经问过 ' + asked + ' 次（上限 ' + perDay + '），这一轮跳过', ms: 0 });
+      continue;
+    }
     let r;
     try {
       r = await p.checkin({ statusOnly: !!opts.statusOnly });
     } catch (e) {
-      r = { provider: p.meta.name, label: p.meta.label, state: 'FAIL', report: '抛异常：' + String(e && e.message || e).slice(0, 160), ms: 0 };
+      r = { provider: name, label: p.meta.label, state: 'FAIL', report: '抛异常：' + String(e && e.message || e).slice(0, 160), ms: 0 };
     }
     results.push(r);
+    if (!opts.statusOnly) {
+      dayState.byProvider[name] = asked + 1;
+    }
+  }
+  if (!opts.statusOnly) {
+    dayState.runs = (Number(dayState.runs) || 0) + 1;
+    dayState.lastAt = started;
+    writeDay(root, dayState);
   }
   const bad = results.filter((r) => !GOOD.has(r.state) && !READY.has(r.state));
   // 分档（2026-11-29）：以前只有 0 / 5，于是「早就知道签不了」每天都把任务计划染红，
@@ -157,6 +217,12 @@ const CN = { OK: '签上了', ALREADY: '今天已签', OK_UNVERIFIED: '说成功
 
 export function formatSignin(r) {
   if (!r || r.ok === false && !r.results) return '签到：没跑成 —— ' + (r && r.reason || '未知原因');
+  // 闸门生效时 results 是空的，不单独说一句的话用户只会看到一片空白，误以为签到程序坏了。
+  if (r.skipped) {
+    const sm = r.summary || {};
+    const tail = sm.runsToday != null ? '（今天已问 ' + sm.runsToday + ' 次 · 上限 ' + (sm.perDay != null ? sm.perDay : '?') + '）' : '';
+    return '签到 · 跳过' + tail + String.fromCharCode(10) + '  ' + (r.reason || '今天已经问够了，这一轮不再打端点');
+  }
   const L = [];
   const s = r.summary;
   L.push('签到 · ' + r.at + (r.statusOnly ? ' · 只看不领' : ''));

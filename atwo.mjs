@@ -2520,7 +2520,13 @@ const cmdSignin = async (args = [], RESULT = { data: {} }) => {
   // --accept-known：把「这次算坏的通道」人工接管为已知签不了（下次起退出码 6，不再每天报红）。
   // 必须显式给 —— 自动学习等于「第一次坏就闭嘴」，恰好丢掉最该看见的那一次。
   const acceptKnown = args.includes('--accept-known');
-  const r = await signinAll(HERE, { only, statusOnly, acceptKnown });
+  // 每天最多问几次（2026-12-05 加的闸门）：默认 3。存在的原因很直白 ——
+  // AtwoTick 每 5 分钟调一次 signin，实测一天问了 97 次，而签到是一天一次的幂等动作，
+  // 第 4 次以后不会带来新信息，只会把日志变成噪声、把端点问烦。
+  const maxPerDayRaw = opt('--max-per-day');
+  const maxPerDay = maxPerDayRaw == null ? undefined : Number(maxPerDayRaw);
+  const force = args.includes('--force');
+  const r = await signinAll(HERE, { only, statusOnly, acceptKnown, maxPerDay, force });
   if (r.ok === false && !r.results) {
     console.log('签到：' + r.reason);
     RESULT.data.signin = { ok: false, reason: r.reason };
@@ -2538,6 +2544,8 @@ const cmdSignin = async (args = [], RESULT = { data: {} }) => {
         report: x.report, next: x.next ?? null, ms: x.ms,
       })),
       ledger: r.ledger,
+      skipped: r.skipped === true,
+      reason: r.reason || null,
     };
   } else {
     process.stdout.write(formatSignin(r) + String.fromCharCode(10));

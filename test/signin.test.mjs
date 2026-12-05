@@ -7,7 +7,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { signinAll, formatSignin, ledgerPath, readLedger, GOOD, READY, byName, PROVIDERS } from '../signin/index.mjs';
+import { signinAll, formatSignin, ledgerPath, readLedger, GOOD, READY, byName, PROVIDERS, dayPath, readDay, todayLocal, PER_DAY_DEFAULT } from '../signin/index.mjs';
 import * as TRAE from '../signin/providers/trae.mjs';
 import * as WB from '../signin/providers/workbuddy.mjs';
 
@@ -220,6 +220,62 @@ t('机器身份优先 runtime-info.exe，缓存只是兜底', async () => {
   assert.ok(id && id.token && id.token.length > 20, '解析不出机器 token 说明 exe 协议变了');
   assert.ok(id.type && id.type.length > 4, '类型头也必须有');
 });
+// ── 每天最多问几次（2026-12-05）─────────────────────────────────────────
+// 为什么这几条必须存在：AtwoTick 每 5 分钟调一次 signin，12-03 真问了 97 次。
+// 闸门一旦没生效，代价不是钱，是「端点被问烦 + 日志里全是同一条结论」——
+// 而这种坏法在终端里长得跟正常一模一样（每次都 exit 0），只能靠计数抓。
+await ta('同一天问够 3 次后不再打端点（整轮闸门）', async () => {
+  const root = tmp();
+  const a = fake('a', 'OK', { points: 10 });
+  for (let i = 0; i < PER_DAY_DEFAULT; i += 1) await signinAll(root, { providers: [a.p] });
+  assert.equal(a.box.calls, PER_DAY_DEFAULT, '前三轮必须真打端点');
+  const r = await signinAll(root, { providers: [a.p] });
+  assert.equal(a.box.calls, PER_DAY_DEFAULT, '第四轮不许再打端点');
+  assert.equal(r.skipped, true, '必须明确说「这一轮跳过」，不能静默返回 ok');
+  assert.equal(r.exit, 0, '跳过不是坏 —— 退出码 0，否则任务计划天天红');
+  assert.ok(String(r.reason).includes('上限'), '理由里要带上限，人才能知道改哪里');
+  assert.ok(formatSignin(r).includes('跳过'), '终端里也要看得见跳过，不能显示空白');
+  assert.equal(readDay(root, todayLocal()).runs, PER_DAY_DEFAULT, '记账要落在 memory/signin-day.json');
+});
+
+await ta('--force 能强跑第 4 次', async () => {
+  const root = tmp();
+  const a = fake('a', 'OK');
+  for (let i = 0; i < PER_DAY_DEFAULT; i += 1) await signinAll(root, { providers: [a.p] });
+  const r = await signinAll(root, { providers: [a.p], force: true });
+  assert.equal(a.box.calls, PER_DAY_DEFAULT + 1, 'force 必须真的再问一次');
+  assert.ok(!r.skipped);
+  assert.equal(readDay(root, todayLocal()).runs, PER_DAY_DEFAULT + 1);
+});
+
+await ta('单个通道超限只跳过它，别的照跑', async () => {
+  const root = tmp();
+  const day = todayLocal();
+  fs.mkdirSync(path.join(root, 'memory'), { recursive: true });
+  fs.writeFileSync(dayPath(root), JSON.stringify({ day, runs: 0, byProvider: { a: 2 }, lastAt: null }), 'utf8');
+  const a = fake('a', 'OK');
+  const b = fake('b', 'OK');
+  const r = await signinAll(root, { providers: [a.p, b.p], maxPerDay: 2 });
+  assert.equal(a.box.calls, 0, 'a 今天已经问过 2 次，这一轮不该再打');
+  assert.equal(b.box.calls, 1, 'b 没问过，必须照跑');
+  const ra = r.results.find((x) => x.provider === 'a');
+  assert.equal(ra.state, 'ALREADY', '跳过的通道记 ALREADY，不记 FAIL（否则被算成新坏）');
+  assert.ok(String(ra.report).includes('跳过'));
+});
+
+await ta('跨天自动重置（昨天问满不影响今天）', async () => {
+  const root = tmp();
+  fs.mkdirSync(path.join(root, 'memory'), { recursive: true });
+  fs.writeFileSync(dayPath(root), JSON.stringify({ day: '2000-01-01', runs: 99, byProvider: { a: 99 }, lastAt: null }), 'utf8');
+  const a = fake('a', 'OK');
+  const r = await signinAll(root, { providers: [a.p], maxPerDay: 3 });
+  assert.equal(a.box.calls, 1, '换了日期就该重新问');
+  assert.ok(!r.skipped);
+  const st = readDay(root, todayLocal());
+  assert.equal(st.runs, 1, '计数按新的一天从 1 开始');
+  assert.equal(st.byProvider.a, 1);
+});
+
 console.log('');
 console.log((bad ? '✗ ' : '✓ ') + 'signin：' + (n - bad) + '/' + n + ' 通过');
 process.exit(bad ? 1 : 0);
