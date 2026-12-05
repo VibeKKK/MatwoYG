@@ -1,0 +1,11 @@
+{
+  "id": "retryhandler",
+  "source": "self",
+  "note": "上游 _external/undici/test/retry-handler.js 1916 行依赖真服务器 + tspl + fake-timers，本沙箱不可绑定，因此自造 16 条行为断言（重试预算/退避/retry-after/幂等方法/错误白名单）。自造尺子一律不进外部占比。",
+  "upstreamTest": "_external/undici/test/retry-handler.js（不可绑定：需真服务器与伪时钟）",
+  "total": 16,
+  "ref": null,
+  "stub": 0,
+  "ours": 16,
+  "drive": 16
+}

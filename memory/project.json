@@ -279,9 +279,10 @@
       "summary": "重试处理器：重试判定/退避/最大次数",
       "exports": [],
       "dependsOn": [],
-      "status": "pending",
+      "status": "done",
       "oracle": null,
-      "note": ""
+      "note": "",
+      "changedAt": "2026-12-05T12:46:00.242Z"
     },
     {
       "id": "redirecthandler",
@@ -296,5 +297,5 @@
     }
   ],
   "notes": [],
-  "updatedAt": "2026-12-05T11:21:36.423Z"
+  "updatedAt": "2026-12-05T12:46:00.243Z"
 }
