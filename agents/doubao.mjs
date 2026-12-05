@@ -27,7 +27,7 @@ import { appendLog } from '../lib/memory.mjs';
 import { CDP, attachUrl } from '../lib/cdp.mjs';
 
 const NAME = 'doubao';
-const PORT = Number(process.env.DB_PORT || 9225);
+const PORT = Number(process.env.DB_PORT || 9232); // 2026-12-01：实测豆包只吃 9232（9225 上什么都没有），默认改这里，夜跑才不靠人工传环境变量
 const WORKSPACE = process.env.DB_WORKSPACE || 'D:\\ai work replace\\doubao place\\work test one';
 // 三通道共享工作区：opts.shared=true 走这里，用于跨通道协作/特殊需求
 const SHARED_WS = process.env.ORCH_SHARED_WS || 'D:\\ai work replace\\TDW place';
@@ -44,7 +44,9 @@ const TIMEOUT_MS = Number(process.env.DB_TIMEOUT_MS || 300000);
 //   实际是客户端根本没在调试模式。当晚 trae 240s / doubao 260s /
 //   workbuddy 1094.9s 的超时全是这个原因，重启三条通道后三条全活。
 //   所以：判据取端口，不取通道的自我报告；修法是自动重启，不是重试。
-const EXE = process.env.DB_EXE || 'D:\\code app\\ai code\\doubao\\app\\Doubao.exe';
+// 默认安装路径。导出它，让 doctor 探活与这里共用同一个来源，免得两处各写一份又分叉。
+export const DOUBAO_EXE = 'D:\\code app\\ai code\\doubao\\app\\Doubao.exe';
+const EXE = process.env.DB_EXE || DOUBAO_EXE;
 
 async function portAlive(ms = 900) {
   try {
@@ -130,6 +132,38 @@ async function attachPage() {
   if (!t) throw new Error('豆包客户端未就绪：' + PORT + ' 上找不到 doubao-chat 页面。' +
     '启动方式：Doubao.exe --remote-debugging-port=' + PORT);
   return new CDP(t.webSocketDebuggerUrl).connect();
+}
+
+// ---- 工作模式闸门 ----
+// 为什么必须有这一段（2026-12-05 用户指出「你开的对话是我手机上的对话模式，要切工作模式本地电脑」）：
+//   豆包客户端有两套界面：「对话」（手机式聊天，工具被禁用）与「工作」（本地电脑 / 技能 / 插件）。
+//   停在「对话」里让它写文件，它回「工具被禁用」，或者回「完成」却不落盘 —— 两种都是声明，不是产物。
+//   切到「工作」并把执行目标选成「本地电脑」后，同一条任务 8 秒就写盘成功（probe_w.txt = hello-work）。
+//   所以判据取「侧栏有没有『新工作任务』」（只有工作模式才有），不取通道的自我报告。
+const IS_WORK = "!!document.body && document.body.innerText.includes('新工作任务')";
+
+export async function ensureWorkMode(c, opts = {}) {
+  const wait = Number(opts.waitMs || 8000);
+  try {
+    if (String(await c.js(IS_WORK)) === 'true') return { ok: true, switched: false, why: '已在工作模式' };
+    const box = await c.js(`(() => {
+      const b = [...document.querySelectorAll('button')].find(x => /豆包/.test(x.innerText||'') && /工作/.test(x.innerText||''));
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { x: Math.round(r.x + r.width / 4), y: Math.round(r.y + r.height / 2) };
+    })()`);
+    if (!box || !box.x) return { ok: false, switched: false, why: '找不到「豆包/工作」切换器（界面可能改版）' };
+    await c.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
+    await c.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
+    await c.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'left', clickCount: 1 });
+    for (let i = 0; i < Math.ceil(wait / 500); i++) {
+      await new Promise(r => setTimeout(r, 500));
+      if (String(await c.js(IS_WORK)) === 'true') return { ok: true, switched: true, why: '已从「对话」切到「工作」' };
+    }
+    return { ok: false, switched: false, why: '点了「工作」但侧栏 8 秒内没出现「新工作任务」' };
+  } catch (e) {
+    return { ok: false, switched: false, why: '切工作模式失败：' + String((e && e.message) || e).slice(0, 100) };
+  }
 }
 
 /** 在输入框里打字并回车 */
@@ -264,15 +298,31 @@ export async function askDoubao(prompt, opts = {}) {
     let c = null;
     try {
       c = await attachPage();
+      // 「对话」模式下豆包的工具是关着的：要么回「工具被禁用」，要么回「完成」却没有文件。
+      // 先把它推回工作模式，再发指令 —— 否则后面 300 秒全是在等一个永远不会出现的文件。
+      const wm = opts.workMode === false ? { ok: true, why: '按要求不切工作模式' } : await ensureWorkMode(c);
+      if (!wm.ok) throw new Error('豆包不在工作模式：' + wm.why + '（对话模式下工具被禁用，写不了产物文件）');
       const instruct = '读取 ' + taskPath + ' 里的任务并执行，产物写入 ' + resultPath + '。只回复「完成」两个字。';
       await sendPrompt(c, instruct);
 
       // 轮询结果文件
       let waited = 0;
+      let sawDoneAt = 0;
       const step = 1500;
       while (waited < timeoutMs) {
         await sleep(step);
         waited += step;
+        // 「声明成功但没落盘」是这条通道最贵的失败：默认要白等 300 秒。
+        // 判据只用页面上的完成字样 + 20 秒宽限，别把「还在干活」当成「干完了」。
+        if (!existsSync(resultPath)) {
+          if (!sawDoneAt) {
+            const tailTxt = String(await c.js("(document.body.innerText||'').slice(-400)")).trim();
+            if (/已处理|工具被禁用|任务完成|已完成/.test(tailTxt)) sawDoneAt = waited;
+          } else if (waited - sawDoneAt >= 20000) {
+            throw new Error('豆包说已完成，但 20s 内没写出 ' + resultPath +
+              '（多半是「对话」模式下工具被禁用；确认客户端在工作模式且执行目标=本地电脑）');
+          }
+        }
         if (existsSync(resultPath)) {
           // 再等一拍，防止文件还在写
           await sleep(600);
@@ -286,6 +336,7 @@ export async function askDoubao(prompt, opts = {}) {
             appendLog({ agent: NAME, elapsedMs: ms, outputChars: content.length, ok: true, mode: 'file', taskChars: text.length, resultChars: content.length, ms, id });
             const code = opts.ext && /\.(mjs|js|cjs|ts|py|sh|ps1)$/.test(opts.ext) ? content : '';
             return {
+              ok: true, // 2026-12-01：lanes 用 !!(r && r.ok) 判成败，缺这个字段会把成功判成失败
               // orchestra.mjs 的 dispatch 只认 addedText（第 508 行 `r.addedText`）。
               // 原来只返回 answer/code/raw，上层统计拿不到正文，字符数一律记 0。
               addedText: content,

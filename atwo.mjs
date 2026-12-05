@@ -70,6 +70,7 @@ import { reconcile, formatReconcile } from './lib/reconcile.mjs';
 import { parseWish, formatWish } from './lib/vow.mjs';
 import { makeTailVerb, makeStopVerb } from './lib/runs-cli.mjs';
 import { collectSelfcheck, renderSelfcheck } from './lib/selfcheck.mjs';
+import { selftestAll, selftestLane, formatSelftest } from './lib/lane-selftest.mjs';
 import { graphAge, renderGraphAge } from './lib/graph-age.mjs';
 import { installHooks, hookStatus, removeHooks, formatHookStatus, formatInstall } from './lib/hooks.mjs';
 import { VERBS, GLOBAL_FLAGS, EXIT_CODES, LIMITS, isHelp, checkFlags, positional, specOf, formatSpec, capsJson, valueFlagsOf } from './lib/cli-spec.mjs';
@@ -2312,6 +2313,42 @@ const cmdSelfcheck = (args = [], RESULT = { data: {} }) => {
   console.log(renderSelfcheck(s));
   return s.ok ? EXIT.ok : EXIT.precondition;
 };
+// selftest：通道自测 —— 配置好才能使用（2026-12-05 用户令）。
+// 和 selfcheck 分工：selfcheck 答「这个仓库能不能干活」（动词/测试/账本/预算）；
+// selftest 答「每条通道现在能不能被派活」（端口/页面/模式/输入框/凭据），不通过就带修法。
+const cmdSelftest = async (args = [], RESULT = { data: {} }) => {
+  const a = args || [];
+  const opt = (n) => {
+    const i = a.indexOf(n);
+    if (i < 0) return null;
+    const v = a[i + 1];
+    return v && !String(v).startsWith('--') ? v : null;
+  };
+  const refresh = a.includes('--refresh');
+  const only = opt('--lane') || opt('--only');
+  const r = only
+    ? { ok: true, results: [await selftestLane(only, { refresh: refresh || true })], ready: [], unready: [] }
+    : await selftestAll(null, { refresh });
+  if (only) {
+    r.ok = r.results.every((x) => x.ok);
+    r.ready = r.results.filter((x) => x.ok).map((x) => x.lane);
+    r.unready = r.results.filter((x) => !x.ok);
+  }
+  RESULT.data = {
+    selftest: {
+      ok: r.ok,
+      ready: r.ready,
+      unready: r.unready.map((x) => ({ lane: x.lane, why: x.checks.filter((c) => !c.ok).map((c) => c.name + '：' + c.detail).join('；'), fix: x.fix })),
+      results: r.results,
+    },
+  };
+  console.log(formatSelftest(r));
+  console.log('');
+  console.log('  派活闸门：fanout 默认只派自测通过的通道；被摘掉的会打印原因与修法。');
+  console.log('  真要试一条没配好的：加 --allow-unverified（自测不通过也照派）。');
+  return r.ok ? EXIT.ok : EXIT.precondition;
+};
+
 const cmdTail = makeTailVerb({ cwd: HERE, EXIT });
 const cmdStop = makeStopVerb({ cwd: HERE, EXIT });
 const cmdSpot = makeSpotVerb({ cwd: HERE, EXIT, resolveAsk, laneIds, alert: sendAlert });
@@ -3227,7 +3264,7 @@ async function cmdDod(args = [], R = RESULT) {
 // 用 makeBuildVerb 收 ctx 注入，是为了让「合并判得对不对」能在不花钱的离线夹具里验。
 const buildVerb = makeBuildVerb({ EXIT, RESULT, HERE, die });
 
-const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, health: cmdHealth, reconcile: cmdReconcile, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
+const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {

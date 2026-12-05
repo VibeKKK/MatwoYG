@@ -50,13 +50,32 @@ function run (implFile) {
   return { total, passed: ok ? total : 0, failed: ok ? 0 : total, out, status: r.status }
 }
 
+// --drive 追加 12 条深度断言（null/false/0/'' 都算有值、中途断掉不抛、key 为 null 也抛、数组里数字索引、不改原对象）
+function driveExtra (candFile) {
+  const r = spawnSync(process.execPath, [path.join(HERE, 'drive.cjs'), path.resolve(candFile)], { encoding: 'utf8', timeout: 120000 })
+  const out = (r.stdout || '') + (r.stderr || '')
+  const m = out.match('([0-9]+) 通过 / ([0-9]+) 失败')
+  if (!m) return { passed: 0, failed: 12, names: ['深度驱动没跑起来：' + out.slice(0, 120)] }
+  const names = out.split(String.fromCharCode(10)).filter((l) => l.indexOf('FAIL') >= 0).map((l) => l.trim().slice(0, 120))
+  return { passed: Number(m[1]), failed: Number(m[2]), names }
+}
+
 const target = process.argv[2]
-const mode = process.argv[3] || 'json'
+const wantDrive = process.argv.includes('--drive')
+const mode = process.argv[3] && process.argv[3] !== '--drive' ? process.argv[3] : 'json'
 if (!target) {
-  process.stderr.write('用法：node judge.cjs <候选文件> [json|raw]' + String.fromCharCode(10))
+  process.stderr.write('用法：node judge.cjs <候选文件> [json|raw] [--drive]' + String.fromCharCode(10))
   process.exit(2)
 }
 const res = run(target)
+if (wantDrive) {
+  const d = driveExtra(target)
+  res.total += d.passed + d.failed
+  res.passed += d.passed
+  res.failed += d.failed
+  res.driveFail = d.names
+  if (d.failed > 0) res.firstError = (res.firstError ? res.firstError + ' | ' : '') + d.names.slice(0, 3).join(' | ')
+}
 if (mode === 'raw') {
   process.stdout.write(res.out)
 } else {
@@ -64,5 +83,5 @@ if (mode === 'raw') {
     process.stdout.write(JSON.stringify({ error: '没数出断言数（判官自身问题）' }) + String.fromCharCode(10))
     process.exit(4)
   }
-  process.stdout.write(JSON.stringify({ tests: res.total, passed: res.passed, failed: res.failed, status: res.status, firstError: res.failed ? res.out.split(String.fromCharCode(10)).filter(Boolean).slice(0, 3).join(' | ') : '' }) + String.fromCharCode(10))
+  process.stdout.write(JSON.stringify({ tests: res.total, passed: res.passed, failed: res.failed, status: res.status, firstError: res.failed ? res.out.split(String.fromCharCode(10)).filter(Boolean).slice(0, 3).join(' | ') : '', driveFail: res.driveFail || [] }) + String.fromCharCode(10))
 }

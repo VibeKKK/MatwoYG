@@ -1,9 +1,29 @@
 {
-  "ref": 4,
-  "total": 4,
-  "stub": 0,
-  "at": "2026-12-04T10:36:23.403Z",
-  "by": "remeasure",
+  "id": "dlv",
+  "upstream": "_external/dlv/index.js",
   "judge": "judge.cjs",
-  "note": "二元判官：裸 assert 无框架，失败即在首个断言抛出"
+  "shape": {
+    "asserts": 4,
+    "ref": 4,
+    "stub": 0,
+    "ours": 4,
+    "source": "dlv test.js（裸 assert 4 条，二元判官：退出码 0 = 全过）"
+  },
+  "drive": {
+    "asserts": 12,
+    "ref": 12,
+    "stub": 0,
+    "ours": 12,
+    "file": "dispatch/mines/dlv/drive.cjs"
+  },
+  "real": null,
+  "total": 16,
+  "ref": 16,
+  "stub": 1,
+  "ours": 16,
+  "upstreamTest": "test/dlv_drive.test.mjs",
+  "measuredAt": "2026-12-05",
+  "note": "16 = 上游 4 + 驱动 12。驱动钉的是上游没覆盖的边界：null / false / 0 / 空串都不回落默认值、中间层缺失不抛、key 为 null 也抛 TypeError（上游测试只钉 undefined）、数组路径里的数字索引、不改原对象。空壳那 1 分来自「key 为 null 抛 TypeError」——空壳整体 throw，恰好也算抛。二元判官不细分，这一分如实记。",
+  "at": "2026-12-05T08:32:18.862Z",
+  "by": "remeasure"
 }

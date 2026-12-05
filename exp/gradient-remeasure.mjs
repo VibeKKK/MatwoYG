@@ -33,6 +33,7 @@ const TABLE = {
   'snapshot-recorder': { judge: 'judge.cjs', ref: '_external/undici/lib/core/snapshot-recorder.js', stub: 'dispatch/mines/snapshot-recorder/stub' },
   'decorator-handler': { judge: 'judge.cjs', ref: '_external/undici/lib/handler/decorator-handler.js', stub: 'dispatch/mines/decorator-handler/stub' },
   'dispatcher': { judge: 'judge.cjs', ref: '_external/undici/lib/dispatcher/dispatcher.js', stub: 'exp/dispatcher/stub.cjs', flags: ['--drive'] },
+  'dlv': { judge: 'judge.cjs', ref: '_external/dlv/index.js', stub: 'dispatch/mines/dlv/stub/dlv.cjs', flags: ['--drive'] },
   'coreutil': { judge: 'judge.cjs', ref: '_external/undici/lib/core/util.js', stub: 'dispatch/mines/coreutil/stub/util.js' },
   'parse-http-date': { judge: 'judge.mjs', ref: '_external/undici/lib/util/date.js', stub: 'exp/date/stub.mjs', flags: ['--drive'] },
   'verified-change': { judge: 'judge.mjs', ref: 'dispatch/mines/verified-change/_ref.mjs', stub: 'dispatch/mines/verified-change/seed.mjs' },
