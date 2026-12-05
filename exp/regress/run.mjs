@@ -59,11 +59,25 @@ put(good.dir, testRel);
 
 // 3) 跑：退出码 0 = 绿
 const DLL_INIT_FAILED = 3221225794; // 0xC0000142：并行火力下 Windows 起不来新进程，不是判据红
+// 驱动器自己经常是被另一个 `node --test` 调起的（regress_live 就是）。
+// 子进程会继承 NODE_TEST_CONTEXT，node 打「run() is being called recursively ... skipping running files」
+// 而一条测试都不跑 → bad/good 都「红」，四关凑不齐，生产线在测试里永远是 code=4。
+// 所以每次 spawn 都得把测试上下文剥掉，让被测进程是一个普通的 node。
+const plainEnv = (() => {
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  if (env.NODE_OPTIONS) {
+    const kept = env.NODE_OPTIONS.split(/\s+/).filter((t) => t && t !== '--test' && !t.startsWith('--test-'));
+    if (kept.length) env.NODE_OPTIONS = kept.join(' '); else delete env.NODE_OPTIONS;
+  }
+  return env;
+})();
+
 const runAt = (dir) => {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const out = execFileSync(process.execPath, ['--test', testRel], {
-        cwd: dir, encoding: 'utf8', timeout: 300000, stdio: ['ignore', 'pipe', 'pipe'],
+        cwd: dir, encoding: 'utf8', timeout: 300000, stdio: ['ignore', 'pipe', 'pipe'], env: plainEnv,
       });
       return { ok: true, out };
     } catch (e) {

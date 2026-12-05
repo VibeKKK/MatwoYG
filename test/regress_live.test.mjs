@@ -37,8 +37,15 @@ const TARGETS = [
   ['55a80a3f', 'exp/regress/cand_writeback_receipt.test.mjs'],
 ];
 
-console.log('[regress] 生产线自检（5 条真 commit · 真 worktree）');
-for (const [sha, cand] of TARGETS) {
+console.log('[regress] 生产线自检（真 commit · 真 worktree）');
+// 13 个靶子 × 每靶最多 300s 一定会撞文件级超时（实测 300.0s 被掐，整文件记红）。
+// 所以默认只跑前 N 个（N=4，约 70s，足够证明生产线还活着），全量要显式开：
+//   REGRESS_LIMIT=0 node --test test/regress_live.test.mjs   # 0 = 全跑
+// 超时分层见 docs/KNOWN-LIMITS.md §1：候选内层 180s < 驱动 300s < 测试文件 300s。
+const LIMIT = Number(process.env.REGRESS_LIMIT ?? 4);
+const BATCH = LIMIT > 0 ? TARGETS.slice(0, LIMIT) : TARGETS;
+console.log('  本次跑 ' + BATCH.length + ' / ' + TARGETS.length + ' 个靶子（REGRESS_LIMIT=' + (LIMIT || '0=全量') + '）');
+for (const [sha, cand] of BATCH) {
   console.log('  · ' + sha);
   ok(sha + ' 驱动器与候选判官都在', fs.existsSync(driver) && fs.existsSync(path.join(ROOT, cand)));
 
