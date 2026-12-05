@@ -1,0 +1,11 @@
+{
+  "ref": 17,
+  "total": 17,
+  "stub": 2,
+  "at": "2026-12-05T09:20:00.000Z",
+  "by": "manual",
+  "judge": "judge.cjs",
+  "shape": 17,
+  "drive": 0,
+  "note": "参考 17/17、空壳 2/17；实现（exp/cache/sqlite-cache-store.cjs）尚未开始 —— 这块要 SQL schema + 迁移 + 批量写，留给下一轮"
+}
