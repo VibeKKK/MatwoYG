@@ -94,34 +94,34 @@ function formatIPv6 (buf) {
 function parseResponseAddress (buffer, offset = 0) {
   let at = Number(offset) || 0;
   if (!Buffer.isBuffer(buffer)) throw invalid('响应必须是 Buffer');
-  if (buffer.length - at < 1) throw invalid('响应太短：读不到地址类型');
+  if (buffer.length - at < 1) throw invalid('Buffer too small to contain address type');
   const type = buffer[at];
   at += 1;
 
   if (type === ATYP_IPV4) {
-    if (buffer.length - at < 6) throw invalid('响应太短：IPv4 地址或端口不全');
+    if (buffer.length - at < 6) throw invalid('Buffer too small for IPv4 address');
     const address = [buffer[at], buffer[at + 1], buffer[at + 2], buffer[at + 3]].join('.');
     const port = buffer.readUInt16BE(at + 4);
     return { address, port, bytesRead: at - Number(offset) + 6 };
   }
 
   if (type === ATYP_DOMAIN) {
-    if (buffer.length - at < 1) throw invalid('响应太短：读不到域名长度');
+    if (buffer.length - at < 1) throw invalid('Buffer too small for domain length');
     const len = buffer[at];
-    if (buffer.length - at - 1 < len + 2) throw invalid('响应太短：域名或端口不全');
+    if (buffer.length - at - 1 < len + 2) throw invalid('Buffer too small for domain address');
     const address = buffer.subarray(at + 1, at + 1 + len).toString('utf8');
     const port = buffer.readUInt16BE(at + 1 + len);
     return { address, port, bytesRead: 1 + 1 + len + 2 };
   }
 
   if (type === ATYP_IPV6) {
-    if (buffer.length - at < 18) throw invalid('响应太短：IPv6 地址或端口不全');
+    if (buffer.length - at < 18) throw invalid('Buffer too small for IPv6 address');
     const address = formatIPv6(buffer.subarray(at, at + 16));
     const port = buffer.readUInt16BE(at + 16);
     return { address, port, bytesRead: at - Number(offset) + 18 };
   }
 
-  throw invalid('未知的地址类型：' + type);
+  throw invalid('Invalid address type: ' + type);
 }
 
 const REPLY_TEXT = {

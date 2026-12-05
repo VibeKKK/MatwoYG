@@ -10,6 +10,17 @@ const path = require('node:path');
 const HERE = __dirname;
 const UP = path.join(HERE, 'upstream');
 
+// --drive 追加 13 条纯函数深度断言（内嵌 IPv4 / 长度前缀 / 未知类型 / 错误码文案）
+function driveExtra (candFile) {
+  const cp = require('node:child_process');
+  const r = cp.spawnSync(process.execPath, [path.join(HERE, 'drive.cjs'), candFile], { encoding: 'utf8', timeout: 180000 });
+  const out = String(r.stdout || '');
+  const m = out.match(new RegExp('([0-9]+) 通过 / ([0-9]+) 失败'));
+  if (!m) return { pass: 0, fail: 13, names: ['深度驱动没跑起来：' + String(r.stderr || out).slice(0, 110)] };
+  const lines = out.split(String.fromCharCode(10)).map((l) => l.split(String.fromCharCode(13)).join(''));
+  return { pass: Number(m[1]), fail: Number(m[2]), names: lines.filter((l) => l.trim().startsWith('FAIL')).map((l) => l.trim().slice(0, 100)) };
+}
+
 function run (candFile) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'judge-socks5-'));
   const libCore = path.join(tmp, 'lib', 'core');
@@ -46,13 +57,17 @@ function main () {
   const mode = process.argv[3] || 'json';
   if (!cand || cand === '--ref') {
     const r = run(path.join(UP, 'lib/core/socks5-utils.js'));
-    if (mode === 'json') console.log(JSON.stringify({ passed: r.pass, total: r.total, fail: r.failedNames }));
+    let rp = r.pass; let rf = r.fail; const rn = r.failedNames.slice();
+    if (process.argv.includes('--drive')) { const d = driveExtra(path.join(UP, 'lib/core/socks5-utils.js')); rp += d.pass; rf += d.fail; rn.push(...d.names) }
+    if (mode === 'json') console.log(JSON.stringify({ passed: rp, total: rp + rf, fail: rn }));
     else console.log(r.raw);
     process.exit(r.fail === 0 && r.pass > 0 ? 0 : 4);
   }
   const r = run(path.resolve(cand));
-  console.log(JSON.stringify({ passed: r.pass, total: r.total, fail: r.failedNames }));
-  process.exit(r.fail === 0 && r.pass >= 10 ? 0 : 4);
+  let pass = r.pass; let fail = r.fail; const names = r.failedNames.slice();
+  if (process.argv.includes('--drive')) { const d = driveExtra(path.resolve(cand)); pass += d.pass; fail += d.fail; names.push(...d.names) }
+  console.log(JSON.stringify({ passed: pass, total: pass + fail, fail: names }));
+  process.exit(fail === 0 && pass >= 23 ? 0 : 4);
 }
 
 main();

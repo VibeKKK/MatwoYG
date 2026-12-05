@@ -1,10 +1,28 @@
 {
+  "id": "response",
+  "upstream": "_external/undici/lib/web/fetch/response.js",
+  "shape": {
+    "asserts": 9,
+    "ref": 9,
+    "stub": 1,
+    "ours": 9
+  },
+  "drive": {
+    "asserts": 9,
+    "ref": 9,
+    "stub": 0,
+    "ours": 9,
+    "file": "dispatch/mines/response/drive.cjs"
+  },
+  "real": null,
+  "ours": 18,
+  "upstreamTest": "test/response_drive.test.mjs",
+  "measuredAt": "2026-12-05",
+  "note": "18 条 = 形状 9 + 深度驱动 9（body 流/json/blob type/clone 双读/读后 clone 抛错/statusText/type/静态 error()）。空壳那 1 分是真的：它确实 `导出 Response 类`，其余 17 条全红。",
   "ref": 18,
   "total": 18,
   "stub": 1,
-  "at": "2026-12-05T07:06:51.846Z",
+  "at": "2026-12-05T07:18:38.337Z",
   "by": "remeasure",
-  "judge": "judge.cjs",
-  "note": "18 条 = 形状 9 + 深度驱动 9（body 流/json/blob type/clone 双读/读后 clone 抛错/statusText/type/静态 error()）。空壳那 1 分是真的：它确实 `导出 Response 类`，其余 17 条全红。",
-  "ours": 18
+  "judge": "judge.cjs"
 }

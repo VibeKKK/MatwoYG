@@ -25,7 +25,7 @@ const ENTRY = { 'readable': 'readable.cjs', 'mock-utils': 'mock-utils.cjs', 'sna
 const SKIP = new Set(['readable', 'mock-utils', 'snapshot-recorder', 'decorator-handler']);
 
 const TABLE = {
-  'socks5-utils': { judge: 'judge.cjs', ref: '_external/undici/lib/core/socks5-utils.js', stub: 'exp/socks5/stub.js' },
+  'socks5-utils': { judge: 'judge.cjs', ref: '_external/undici/lib/core/socks5-utils.js', stub: 'dispatch/mines/socks5-utils/stub.cjs', flags: ['json', '--drive'] },
   'readable': { judge: 'judge.cjs', ref: '_external/undici/lib/api/readable.js', stub: 'dispatch/mines/readable/stub' },
   'errors': { judge: 'judge.cjs', ref: '_external/undici/lib/core/errors.js', stub: 'dispatch/mines/errors/stub' },
   'mock-utils': { judge: 'judge.cjs', ref: '_external/undici/lib/mock/mock-utils.js', stub: 'dispatch/mines/mock-utils/stub' },
@@ -95,7 +95,13 @@ for (const [id, t] of Object.entries(TABLE)) {
     ref: Number(a.v.passed), total: Number(a.v.total != null ? a.v.total : a.v.tests), stub: Number(b.v.passed),
     at: new Date().toISOString(), by: 'remeasure', judge: t.judge,
   };
-  if (!dry) fs.writeFileSync(path.join(mineDir, 'gradient.json'), JSON.stringify(rec, null, 2) + '\n', 'utf8');
+  if (!dry) {
+    // 重测只刷新实测数，不许抹掉 shape/drive/note/upstream 这些人工记录
+    const gp = path.join(mineDir, "gradient.json");
+    let prev = {};
+    try { prev = JSON.parse(fs.readFileSync(gp, "utf8")); } catch { prev = {} }
+    fs.writeFileSync(gp, JSON.stringify({ ...prev, ...rec }, null, 2) + String.fromCharCode(10), "utf8");
+  }
   ok.push(rec.stub >= rec.total ? id + '（无梯度 ' + rec.stub + '/' + rec.total + '）' : id + ' ' + rec.ref + '/' + rec.total + '·空壳 ' + rec.stub);
 }
 

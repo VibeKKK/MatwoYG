@@ -1,8 +1,29 @@
 {
-  "ref": 10,
-  "total": 10,
+  "id": "socks5-utils",
+  "upstream": "_external/undici/lib/core/socks5-utils.js",
+  "shape": {
+    "asserts": 10,
+    "ref": 10,
+    "stub": 0,
+    "ours": 10,
+    "source": "undici test/socks5-utils.js"
+  },
+  "drive": {
+    "asserts": 13,
+    "ref": 13,
+    "stub": 0,
+    "ours": 13,
+    "file": "dispatch/mines/socks5-utils/drive.cjs"
+  },
+  "real": null,
+  "ours": 23,
+  "upstreamTest": "test/socks5_drive.test.mjs",
+  "measuredAt": "2026-12-05",
+  "note": "23 条 = 上游自带 10 + 深度驱动 13（内嵌 IPv4 折叠 / 域名长度前缀 / 过短 buffer / 未知类型 / 错误码文案与 code）。深度驱动逼出我们 2 条真缺陷：错误消息是中文、未按上游原文。",
+  "ref": 23,
+  "total": 23,
   "stub": 0,
-  "at": "2026-12-04T07:26:08.166Z",
+  "at": "2026-12-05T07:18:17.360Z",
   "by": "remeasure",
   "judge": "judge.cjs"
 }

@@ -1,9 +1,21 @@
 {
+  "id": "decompress",
+  "upstream": "_external/undici/lib/interceptor/decompress.js",
+  "drive": {
+    "asserts": 9,
+    "ref": 9,
+    "stub": 0,
+    "ours": 9,
+    "file": "dispatch/mines/decompress/drive.cjs"
+  },
+  "ours": 13,
+  "upstreamTest": "test/decompress_drive.test.mjs",
+  "measuredAt": "2026-12-05",
+  "note": "13 条 = 形状 4 + 深度驱动 9。深度驱动挖出两个真缺陷：多重编码没逆序解、错误走 onError 而非 onResponseError。",
   "ref": 13,
   "total": 13,
   "stub": 0,
-  "at": "2026-12-05T07:07:31.098Z",
+  "at": "2026-12-05T07:18:36.926Z",
   "by": "remeasure",
-  "judge": "judge.cjs",
-  "ours": 13
+  "judge": "judge.cjs"
 }
