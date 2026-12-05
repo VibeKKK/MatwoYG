@@ -22,10 +22,10 @@
 仍存在的风险：**并行火力足够大时，`59e2f2d` / `fc6478ea` 会有一次环境性红**。判读规矩：
 先单跑该文件；单跑绿 → 记环境红，不算回归；单跑红 → 才是真的。
 
-## 2. 判官层面的两个已知盲区
+## 2. 判官层面的已知盲区
 
-- `dispatch/mines/proxy-agent` 的 https 目标：我们的实现**没有接 CONNECT 隧道**，显式抛错（不静默降级成明文转发）。所以真链路 10 条里「https 不静默成功」是过的，但「https 能通」从未被验证。
-- `undici` 的 CJS 模块族（`memory-cache-store` 20 例）：`stubOf` 只造 ESM 桩，CJS 矿脉需要 `carve/judge/evolve` 走 `.cjs` 支线，尚未打通。
+- ~~`dispatch/mines/proxy-agent` 的 https 目标：我们的实现没有接 CONNECT 隧道~~ —— **已消除**（2026-12-05）：CONNECT→TLS 真隧道打通，本地假代理把 CONNECT 接到 openssl 现签的 TLS 源站，验证到「拿到源站正文 tls-ok」。共同 8 条两端都满分；另有 4 条隧道专属断言只在 `PA_OURS_ONLY=1` 计入 —— **上游 undici 的 https 分支走 `this[kClient].connect` 路径，在本沙箱下不可测**（报 `this[kClient].connect is not a function`），所以不许拿那 4 条给它判红。
+- `undici` 的 CJS 模块族：**已打通**（`memory-cache-store` 20 例 + 17 条驱动 = 37/37、`sqlite-cache-store` 17/17，实现都在 `exp/cache/*.cjs`）。仍未做的只剩「自动 carve 出 CJS 矿脉」（现在是手工建矿）。
 
 ## 3. 超时口径必须分层
 
