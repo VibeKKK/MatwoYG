@@ -44,3 +44,24 @@
 | 全量运行器的单文件上限 | `test/all.mjs` 的 `SLOW_MS` | 300000（`regress_live` 已登记） |
 
 任何一层小于上一层需求，都会得到「看起来像判据出错」的假红。
+
+## 4. 「可收割」与「可绑定」之间的落差（2026-12-06 起由机器判，不再靠人眼看）
+
+`_external` 侧 **558 个测试文件 / 8,603 条断言**至今零收割。原因不是「没看见」，是三层过滤每层都要砍掉很多：
+
+| 层 | 判据 | 实测（`node exp/mine-screen.mjs`） |
+|---|---|---|
+| 可收割 | 测试文件能被 `node --test` 跑起来 | `undici` 抽 60 个 → 53 green / 3 red / 4 broken（88%） |
+| 可绑定 | 只引 1 个 lib 模块、不打 `require('..')` 整包 | 53 个 green 里 **4 个**（7.5%） |
+| 可运行 | 无 server / ts / fake-timers / fixtures / env 依赖，且**没挖过** | 4 个全部已有矿脉 → **净增 0** |
+
+`exp/mine-screen.mjs` 现在把后三层做成静态判定（`blockers` / `mined` / `bindable`），并给出一条下限：**至少 3 条断言、模块名不是 `scripts/` 或隐藏目录**——否则候选表会被 `core/symbols`、`scripts/release`、`.url-alphabet` 这类形状噪声灌满（第一版就是这样，前五条里四条是噪声）。
+
+现状读数：**可直接当尺子 1 个（`undici` 的 `core/symbols`，约 18 条断言）**，绑得上但跑不起来的按原因分布：`ts 1 · server 2`。
+
+结论写在工具里也写在这里：**靠搬别人的测试涨密度已经见底**。要涨只剩两条路，都必须如实标来源：
+
+1. **自造判官**（`source:'self'`，记 `by:'ai'`，不进 external 占比）——已 13 座 / 167 例，占例数 22%
+2. **从 git 历史造**（`regress`，红→绿→反向变异再红，已 13 条 verified）
+
+**不许做的事**：把自造尺子混进 external 计数。`lib/oracle-density.mjs` 的 `scanJudgeSources()` 已按结构判（有 `upstream/` 才算外部证据，只有 `drive.cjs` 算自造，两者都有记 `mixed` 并两条轴各自计数）。

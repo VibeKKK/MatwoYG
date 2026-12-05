@@ -109,6 +109,39 @@ function classify (file) {
   return { file: path.relative(ROOT, file), framework, wholePackage, modules: [...modules], kind };
 }
 
+
+// ---- 可运行性筛查（2026-12-06 加）----
+// 静态绑得上不等于本机跑得起来：真服务器、TS、伪时钟、fixture 目录、环境变量
+// 这五类都会让「可收割 88% / 可绑定 7.5%」那条落差继续骗人。这里把它们显式列出来。
+const BLOCK_PATTERNS = [
+  ['server', ['createServer(', 'http.listen(', 'server.listen(', 'fastify(', 'express(', 'net.createServer(', 'MockAgent(', 'serve(']],
+  ['ts', ['require("typescript")', "require('typescript')", 'ts-node', '.ts"', ".ts'"]],
+  ['fake-timers', ['useFakeTimers', 'install(', '@sinonjs/fake-timers', 'mock.timers']],
+  ['fixtures', ['./fixtures', '../fixtures', "require('./utils')", "require('./helper')"]],
+  ['env', ['process.env.', 'skipIf(', 'onlyOn(']],
+];
+function blockersOf (text) {
+  const hits = [];
+  for (const [name, needles] of BLOCK_PATTERNS) {
+    if (needles.some((n) => text.indexOf(n) >= 0)) hits.push(name);
+  }
+  return hits;
+}
+function assertCount (text) {
+  let n = 0;
+  for (const kw of ['assert(', 'assert.ok(', 'assert.equal(', 'assert.deepEqual(', 'assert.strictEqual(', 'assert.deepStrictEqual(', 'assert.match(', 't.ok(', 'ok(']) {
+    let i = text.indexOf(kw);
+    while (i >= 0) { n += 1; i = text.indexOf(kw, i + kw.length); }
+  }
+  return n;
+}
+function minedNames (root) {
+  const dir = path.join(root, 'dispatch', 'mines');
+  try {
+    return new Set(fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name));
+  } catch { return new Set(); }
+}
+
 function srcCount (dir) {
   // 单文件库：仓库根只有 index.js / <name>.js 这类可执行源码，此时 require('.') 就是引那个模块。
   let n = 0;
@@ -126,6 +159,8 @@ function nameMatch (testFile, moduleName) {
   if (!tb || !mb) return false;
   return tb === mb || tb.indexOf(mb) >= 0 || mb.indexOf(tb) >= 0;
 }
+const MINED = minedNames(ROOT);
+
 function screenRepo (dir) {
   const files = walk(dir).filter(isTestFile);
   const single = srcCount(dir) === 1;
@@ -138,6 +173,17 @@ function screenRepo (dir) {
       r.note = '单文件库：入口就是模块本身';
     }
     r.nameMatch = r.kind === 'strict' ? (single || nameMatch(r.file, r.modules[0] || '')) : false;
+    {
+      const text = fs.readFileSync(f, 'utf8');
+      r.blockers = blockersOf(text);
+      r.asserts = assertCount(text);
+      r.mined = r.modules.some((m) => MINED.has(String(m).split('/').pop()));
+      // 还能当尺子的下限：至少 3 条断言，且模块不是脚本/隐藏目录（`scripts/release`、`.url-alphabet` 这类
+      // 形状上「绑得上」，当判官却没意义 —— 第一版没这条，候选表前五条有四条是噪声）。
+      const mod = String(r.modules[0] || '');
+      const junk = mod.startsWith('.') || mod.indexOf('scripts/') === 0;
+      r.bindable = r.kind === 'strict' && r.blockers.length === 0 && !r.mined && r.asserts >= 3 && !junk;
+    }
     return r;
   });
   const by = (k) => rows.filter((r) => r.kind === k).length;
@@ -150,6 +196,7 @@ function screenRepo (dir) {
     framework: by('framework'),
     unknown: by('unknown'),
     named: rows.filter((r) => r.nameMatch).length,
+    bindable: rows.filter((r) => r.bindable).length,
     rows,
   };
 }
@@ -185,6 +232,32 @@ console.log('  整包   = require(\'.\')/require(\'..\')（跑得再绿也绑不
 
 const totalNamed = results.reduce((n, r) => n + r.named, 0);
 const totalStrict = results.reduce((n, r) => n + r.strict, 0);
+const totalBindable = results.reduce((n, r) => n + r.bindable, 0);
 console.log('');
 console.log('  合计 named ' + totalNamed + ' 个（同名可绑定）· strict ' + totalStrict + ' 个（含不同名）');
+console.log('');
+
+// 第二张表：绑得上 ≠ 本机跑得起来。这一节回答的是「净增几把能用的尺子」。
+const cand = [];
+for (const r of results) for (const row of r.rows) if (row.bindable) cand.push({ repo: r.repo, ...row });
+cand.sort((a, b) => b.asserts - a.asserts);
+console.log('  可直接当尺子（strict + 无阻塞 + 没挖过）：' + cand.length + ' 个 · 合计约 ' + cand.reduce((n, c) => n + c.asserts, 0) + ' 条断言');
+if (cand.length) {
+  console.log('  仓库            测试文件                        模块                        约断言');
+  const pad = (s, n) => String(s).padEnd(n);
+  for (const c of cand.slice(0, 12)) {
+    console.log('  ' + pad(c.repo, 16) + pad(c.file.replace(/^_external.[^/]+.[^/]+./, ''), 32) + pad(c.modules[0] || '', 28) + c.asserts);
+  }
+} else {
+  console.log('  （没有新候选：所有能绑的都挖过了 —— 这与「_external 侧 8603 条断言零收割」是同一件事的两面）');
+}
+const blockedRows = results.flatMap((r) => r.rows).filter((r) => r.kind === 'strict' && r.blockers.length > 0);
+if (blockedRows.length) {
+  const why = new Map();
+  for (const r of blockedRows) for (const b of r.blockers) why.set(b, (why.get(b) || 0) + 1);
+  console.log('');
+  console.log('  绑得上但跑不起来的（按阻塞原因）：' + [...why].map(([k, v]) => k + ' ' + v).join(' · '));
+}
+console.log('');
+console.log('  判据：strict = 只引 1 个模块 · 阻塞 = server/ts/fake-timers/fixtures/env · mined = 已有矿脉同名');
 console.log('  这就是「换矿脉能净增多少把尺子」的答案。');
