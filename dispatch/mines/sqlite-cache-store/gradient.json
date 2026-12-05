@@ -2,10 +2,11 @@
   "ref": 17,
   "total": 17,
   "stub": 2,
-  "at": "2026-12-05T09:20:00.000Z",
+  "ours": 17,
+  "at": "2026-12-05T09:40:00.000Z",
   "by": "manual",
   "judge": "judge.cjs",
   "shape": 17,
   "drive": 0,
-  "note": "参考 17/17、空壳 2/17；实现（exp/cache/sqlite-cache-store.cjs）尚未开始 —— 这块要 SQL schema + 迁移 + 批量写，留给下一轮"
+  "note": "我们从零实现 17/17（含 zstd 压缩、WAL、变体覆盖语义、被锁时不抛）；空壳 2/17"
 }
