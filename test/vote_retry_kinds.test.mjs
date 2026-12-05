@@ -54,11 +54,15 @@ await ta('源码守卫：分片失败的票必须标 noVote，否则补票永远
   assert.ok(/noVote: true/.test(m[0]), '分片失败的票没标 noVote：' + m[0]);
 });
 
-await ta('源码守卫：降级票（无引文 / 引文核不上）也必须标 noVote', async () => {
+// 2026-12-05 `fe4a1d4`（kkk）把「没给文件:行的 REVISE 降级成没结论」整条去掉了：
+// 降级分支从 2 个变 0 个，守卫没跟上。现在守的是**新契约**——
+// 不再有 downgraded 分支，而且 REVISE 缺引文时票必须原样保留（不许悄悄变成 none）。
+await ta('源码守卫：REVISE 缺引文不再被降级（fe4a1d4 之后的契约）', async () => {
   const downgrades = SRC.match(/downgraded: 'revise-(?:without-citation|citation-unverifiable)'/g) || [];
-  assert.strictEqual(downgrades.length, 2, '降级分支数变了：' + downgrades.length);
-  const noVoteNear = SRC.match(/noVote: true, downgraded: 'revise-/g) || [];
-  assert.strictEqual(noVoteNear.length, 2, '有降级票没标 noVote：' + noVoteNear.length + '/2');
+  assert.strictEqual(downgrades.length, 0, '又出现降级分支了（谁把 fe4a1d4 撤了？）：' + downgrades.length);
+  // 反向断言：源码里不能有「把 REVISE 改成 none」的那种静默改写
+  const silentNone = SRC.match(/verdict:\s*VERDICT\.none[^\n]*revise/gi) || [];
+  assert.strictEqual(silentNone.length, 0, 'REVISE 又被静默改写成 none 了：' + JSON.stringify(silentNone));
 });
 
 await ta('真跑：父审第一次漏一条并写「子会话 #N」，补问后票要真收进来', async () => {
