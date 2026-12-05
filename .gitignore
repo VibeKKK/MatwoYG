@@ -144,3 +144,13 @@ memory/.signin-tries
 dispatch/mines-ledger.jsonl
 # 外部真值导线的提交账本（A4/J1 P0）—— 运行时数据，不是源码
 .atw/external/
+
+# 一次性探针脚本（2026-12-05 落地清理）：.atw/_qwen_* / _wb_* / _qoder_* 这些是
+# 「查一条通道死活」时当场写的，跑完就没用了，但一直挂在 git status 里把真改动淹掉。
+# 规则：.atw/ 下划线开头的一律不进库（正式脚本用名字不带下划线）。
+.atw/_*
+.atw/r*-tail.txt
+.probe/
+.tmp/
+.tmp-*/
+.seam-verify-*.mjs
