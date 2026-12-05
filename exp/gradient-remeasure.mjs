@@ -39,6 +39,7 @@ const TABLE = {
   'verified-change': { judge: 'judge.mjs', ref: 'dispatch/mines/verified-change/_ref.mjs', stub: 'dispatch/mines/verified-change/seed.mjs' },
   'nanoid-core': { judge: 'judge.mjs', ref: '_external/nanoid', stub: 'dispatch/mines/nanoid-core/stub' },
   'decompress': { judge: 'judge.cjs', ref: '_external/undici/lib/interceptor/decompress.js', stub: 'dispatch/mines/decompress/stub/decompress.js', flags: ['json', '--drive'] },
+  'memory-cache-store': { judge: 'judge.cjs', ref: '_external/undici/lib/cache/memory-cache-store.js', stub: 'dispatch/mines/memory-cache-store/stub.cjs', flags: ['--drive'] },
   'response': { judge: 'judge.cjs', ref: '_external/undici/lib/web/fetch/response.js', stub: 'dispatch/mines/response/stub/response.js', flags: ['json', '--drive'] },
 };
 
