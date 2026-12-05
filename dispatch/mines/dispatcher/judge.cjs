@@ -30,6 +30,17 @@ function buildSandbox() {
   return { dir, lib };
 }
 
+// --drive 追加 14 条 compose 语义断言（中间件顺序 / origin 透传 / kOriginless / 补 origin / cache 顺序）
+function driveExtra (candFile) {
+  const cp2 = require('node:child_process');
+  const r = cp2.spawnSync(process.execPath, [path.join(HERE, 'drive.cjs'), path.resolve(candFile)], { encoding: 'utf8', timeout: 240000 });
+  const out = String(r.stdout || '');
+  const m = out.match(new RegExp('([0-9]+) 通过 / ([0-9]+) 失败'));
+  if (!m) return { passed: 0, failed: 14, names: ['深度驱动没跑起来：' + String(r.stderr || out).slice(0, 120)] };
+  const lines = out.split(String.fromCharCode(10)).map((l) => l.split(String.fromCharCode(13)).join(''));
+  return { passed: Number(m[1]), failed: Number(m[2]), names: lines.filter((l) => l.trim().startsWith('FAIL')).map((l) => l.trim().slice(0, 100)) };
+}
+
 function run(candidate) {
   const { dir, lib } = buildSandbox();
   let deployed = '上游原版';
@@ -54,6 +65,13 @@ if (require.main === module) {
   const cand = args.includes('--ref') ? null : args.find((a) => !a.startsWith('--'));
   const r = run(cand);
   if (raw) console.log(JSON.stringify(r));
+  if (args.includes('--drive')) {
+    const d = driveExtra(cand || path.join(UNDICI, 'lib', 'dispatcher', 'dispatcher.js'));
+    r.passed += d.passed;
+    r.total += d.passed + d.failed;
+    r.fail += d.failed;
+    r.failed.push(...d.names);
+  }
   console.log(JSON.stringify(raw ? r : { passed: r.passed, total: r.total, fail: r.fail, failed: r.failed }));
   process.exit(r.fail === 0 ? 0 : 4);
 }
