@@ -47,6 +47,8 @@ const FROZEN = [
   'decide', 'dev', 'drain', 'edit', 'fanout', 'grant', 'truth', 'brief', 'inbox', 'gate', 'go', 'health', 'hooks', 'judge', 'landed', 'mode', 'models', 'offer',
   'regress', 'new', 'patch', 'pitfall', 'pool', 'queue', 'raw', 'reconcile', 'vow', 'redloop', 'review', 'score', 'selfcheck',
   'audit', 'build', 'merge', // 2026-12-05 补登：fc6478e 引入 audit/build/merge（对端提交，非我新增）
+  'selftest', // 2026-12-05 补登：lib/cli-spec.mjs:538 已有定义（自查通道健康），对端加的
+  'history', // 2026-12-05 补登：对端加的（列账本历史）—— 规矩仍是「谁加谁登记」
   'should', 'signin', 'realbatch', 'dispatch', 'snapshot', 'spot', 'stage', 'state', 'stop', 'tail', 'tourney', 'triage', 'try',
 ];
 

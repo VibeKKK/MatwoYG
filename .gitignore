@@ -71,6 +71,8 @@ lib/*.workbuddy.mjs
 lib/probe_*.mjs
 *.bak*
 vm/__pycache__/
+# 探针产物，不是产品源码（2026-12-05：它曾被子会话的答辩稿整份覆盖，
+# 文件里全是聊天记录，把 gate 的 syntax 步直接打红）。内容以 _probe/mode_s.md 为准。
 lib/mode_badge.mjs
 lib/tier_probe.mjs
 lib/par_num4.mjs

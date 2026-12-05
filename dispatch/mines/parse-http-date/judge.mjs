@@ -44,10 +44,21 @@ try {
   fs.copyFileSync(TEST_SRC, path.join(sandbox, 'test', 'utils', 'date.js'))
   fs.copyFileSync(FEAT_SRC, path.join(sandbox, 'lib', 'util', 'runtime-features.js'))
   fs.writeFileSync(path.join(sandbox, 'lib', 'util', 'date.js'), fs.readFileSync(artifact))
+  // 关键：本判官常常是在另一个 `node --test` 里被调起的（回归闸就是这么用的）。
+  // 子进程会继承 NODE_TEST_CONTEXT，node 会打「run() is being called recursively ... skipping running files」
+  // 然后**一条测试都不跑** —— 于是「没跑起来」被汇总行缺失的兜底算成满分（把失败判成成功）。
+  // 所以这里必须清掉测试上下文，让子进程是一个普通的 node。
+  const cleanEnv = { ...process.env }
+  delete cleanEnv.NODE_TEST_CONTEXT
+  if (cleanEnv.NODE_OPTIONS) {
+    cleanEnv.NODE_OPTIONS = cleanEnv.NODE_OPTIONS.split(/\s+/).filter((t) => t && t !== '--test' && !t.startsWith('--test-')).join(' ')
+    if (!cleanEnv.NODE_OPTIONS) delete cleanEnv.NODE_OPTIONS
+  }
   const r = spawnSync(process.execPath, ['--test', path.join(sandbox, 'test', 'utils', 'date.js')], {
     cwd: sandbox,
     encoding: 'utf8',
     timeout: 120000,
+    env: cleanEnv,
   })
   out = String(r.stdout || '')
   err = String(r.stderr || '')
@@ -81,13 +92,22 @@ for (const raw of lines) {
 const sumPass = out.match(/pass (\d+)/)
 const sumFail = out.match(/fail (\d+)/)
 const passed = sumPass && sumFail ? Number(sumPass[1]) : Math.max(0, CASE_COUNT - fails.length)
+// 「一条汇总行都没有」只能说明**这次没测成**，不能说明实现对了。
+// 以往这里是「按叶子失败数倒推」的兜底，配上 note 就变成「没跑起来 = 满分」——
+// 今天在 node --test 里被 NODE_TEST_CONTEXT 触发过一次，空壳拿了 6/6。
+// 规矩：没汇总行 → 0 分 + 明确理由，绝不发满分。
 const result = {
   passed,
   total: CASE_COUNT,
   fail: fails.slice(0, 12),
   detail: { pass: passed, fail: sumFail ? Number(sumFail[1]) : fails.length }
 }
-if (!sumPass && fails.length === 0) result.note = '测试没跑起来：' + (err || out).slice(-200)
+if (!sumPass || !sumFail) {
+  result.passed = 0
+  result.detail = { pass: 0, fail: CASE_COUNT }
+  result.fail = fails.length ? fails.slice(0, 12) : ['没拿到汇总行（本次没测成）']
+  result.note = '本次没测成（没有 pass/fail 汇总行）：' + (err || out).slice(-200)
+}
 if (process.argv.includes('--drive')) {
   const d = driveExtra(artifact)
   result.passed += d.pass
