@@ -11,8 +11,8 @@ const withDrive = driveOnly || process.argv.includes('--drive')
 
 const r = driveOnly ? { stdout: JSON.stringify({ tests: 0, passed: 0, failed: 0, failNames: [] }) } : cp.spawnSync(process.execPath, [path.join(ROOT, 'exp', 'sandbox-full.mjs'), '--copy',
   '--target', 'lib/dispatcher/proxy-agent.js', '--test', 'test/proxy-agent.js', '--cand', cand],
-  { cwd: ROOT, encoding: 'utf8', timeout: 600000 })
-const line = String(r.stdout || '').split(NL).filter((s) => s.trim().startsWith('{')).pop()
+  { cwd: ROOT, encoding: 'utf8', timeout: 900000 })
+const line = String((r.stdout || '') + NL + (r.stderr || '')).split(NL).filter((s) => s.trim().startsWith('{')).pop()
 if (!line) { console.log(JSON.stringify({ tests: 0, passed: 0, failed: 0, failNames: ['判官没给出 JSON：' + String(r.stderr || '').slice(0, 120)] })); process.exit(4) }
 const j = JSON.parse(line)
 
@@ -44,4 +44,6 @@ if (withDrive) {
 }
 
 console.log(JSON.stringify({ tests, passed, failed, failNames: failNames.slice(0, 8) }))
+// 缺汇总行兜底（缺汇总行兜底）：有 ✖ 名单就按条数记全红，不记成 tests:0
+if (j.tests === 0 && Array.isArray(j.failNames) && j.failNames.length) { j.tests = j.failNames.length; j.failed = j.failNames.length; j.passed = 0 }
 process.exit(tests > 0 && failed === 0 ? 0 : 4)

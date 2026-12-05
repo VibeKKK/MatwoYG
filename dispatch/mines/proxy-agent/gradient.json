@@ -2,15 +2,16 @@
   "ref": 43,
   "total": 43,
   "stub": 0,
-  "by": "remeasure",
+  "by": "remeasure+direct",
   "at": "2026-12-04T12:41:54.603Z",
   "note": "上游 43 条里 39 条要真起代理服务器（本机挂死），故另加 12 条假 client 驱动断言",
-  "stubNote": "空壳下上游用例在加载期就失败，node --test 不给汇总行 → 记 0/43（不是「跑完 0 通过」）",
+  "stubNote": "空壳实测：直接跑 exp/sandbox-full.mjs（与判官同参数）耗时 601s、rc=4，stdout 给出完整 JSON，8 条顶层用例全 ✖（should throw error when no uri is provided / using auth in combination with token should throw / should accept string, URL and object as options / forwards connectTimeout / connect through proxy ×2 / using Pool / path with params），无 node --test 汇总行。",
   "drive": {
     "asserts": 12,
     "ours": 12,
     "stub": 0,
     "file": "dispatch/mines/proxy-agent/drive.cjs",
     "appliesTo": "exp/proxyagent/proxy-agent.cjs（单 client 转发形态；上游真实现走 Pool/Client，不吃 clientFactory）"
-  }
+  },
+  "timeoutNote": "判官 spawnSync 原 600000ms 正好等于该跑真实耗时 → 会被斩在半路而伪装成「没输出」；已放宽到 900000ms。"
 }
