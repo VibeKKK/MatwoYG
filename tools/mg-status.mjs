@@ -158,7 +158,9 @@ function readNightly() {
     fail: rec.fail,
     fails: Array.isArray(rec.fails) ? rec.fails : [],
     ms: rec.ms,
+    timedOut: rec.timedOut === true,
     hoursAgo: Number.isFinite(t) ? Math.round((Date.now() - t) / 360000) / 10 : null,
+    trigger: rec.trigger ?? null,
   };
 }
 
@@ -170,6 +172,12 @@ const gate = readGate();
 const rebel = readRebel();
 const owta = readOwta();
 const nightly = readNightly();
+// 夜测红必须出现在第一行：闸门绿 + 夜测红时，屏幕上只有一个中性的标题会让人以为一切正常
+// 超时账本是 {pass:null,total:null,fail:null,timedOut:true}：Number(null)===0，只看 fail 会把最严重的那条漏掉
+const nightlyRed = nightly.state === 'ok' && (nightly.timedOut === true || Number(nightly.fail) > 0)
+  ? Number(nightly.fail) || 0
+  : 0;
+const nightlyTimedOut = nightly.state === 'ok' && nightly.timedOut === true;
 const pile = { fanout: countDir('.atw/fanout'), inbox: countDir('.atw/inbox'), mailbox: countDir('collab/mailbox') };
 
 // 后台任务的已收/未收：只数 endedAt 非空（跑完了）、seen 不是 true 的
@@ -207,7 +215,7 @@ if (jobs.unseen > 0) todo.push(`未收 ${jobs.unseen} 条结果没人看 → mg 
 function pipeWarn(n) { return typeof n === 'number' && n > 200; }
 
 if (asJson) {
-  process.stdout.write(JSON.stringify({ at: new Date().toISOString(), gate, rebel, owta, nightly, pile, jobs, todo }, null, 2) + '\n');
+  process.stdout.write(JSON.stringify({ at: new Date().toISOString(), gate, rebel, owta, nightly, pile, jobs, todo, nightlyRed, nightlyTimedOut }, null, 2) + '\n');
   process.exit(0);
 }
 
@@ -224,7 +232,10 @@ const fmtIso = (s) => {
 const fmtOwta = (s) => String(s).replace('T', ' ').replace(/^(\d{4}-\d\d-\d\d) (\d\d)-(\d\d)-\d\d$/, '$1 $2:$3');
 
 const L = [];
-L.push(`MG 状态 · ${localStamp()}`);
+L.push(`MG 状态 · ${localStamp()}`
+  + (nightlyTimedOut
+    ? ' · ⚠ 夜测超时'
+    : nightlyRed ? ` · ⚠ 夜测 ${nightlyRed} 红` : ''));
 L.push('');
 L.push(pad('atwo', 11) + (gate.state === 'green'
   ? `闸门 ✓ 绿 · ${gate.green} 绿 / ${gate.skip} 跳过 · ${dur(gate.ms)}`
@@ -240,6 +251,7 @@ L.push(pad('owta', 11) + (owta.state === 'ok'
 L.push(pad('夜测', 11) + (nightly.state === 'ok'
   ? `${nightly.pass} 通过 / ${nightly.total} 个 · ${(nightly.ms / 1000).toFixed(0)}s · ${nightly.hoursAgo} 小时前`
     + (nightly.fails.length ? ' · ⚠ 失败 ' + nightly.fails.length + ' 个：' + nightly.fails.join(', ') : '')
+    + ' · ' + (nightly.trigger === 'scheduled' ? '自动' : (nightly.trigger === 'manual' ? '手动' : '来源未记'))
   : nightly.detail));
 L.push(pad('rebellion', 11) + (rebel.state === 'ok'
   ? `${rebel.ammo} 条弹药 · 当前开着 ${rebel.open} / 顶住 ${rebel.heldNow} · 最近 ${String(rebel.lastAt).replace('T', ' ').slice(0, 16)}`
@@ -249,6 +261,11 @@ if (rebel.state === 'ok' && rebel.openHoles.length) {
   L.push(pad('', 11) + '⚠ ' + rebel.openHoles.length + ' 条洞开着，闸门不会因此变红' + ago);
   for (const h of rebel.openHoles) L.push(pad('', 15) + h.id);
   L.push(pad('', 15) + '→ mg attack probe 重打一遍；修一条少一条');
+}
+if (nightly.state === 'ok' && nightly.hoursAgo > 36) {
+  L.push(pad('', 11) + (nightly.trigger === 'scheduled'
+    ? '⚠ 夜测 36 小时没出结果（任务是自动的，但没落盘）→ 查 schtasks /query /tn MG-Nightly'
+    : '⚠ 夜测 36 小时没自动跑过（上次是手动跑的）→ 查 schtasks /query /tn MG-Nightly'));
 }
 L.push(pad('堆积', 11) + `产物 ${pile.fanout} 批 · 收件箱 ${pile.inbox} · 信箱 ${pile.mailbox}`);
 if (jobs.unseen > 0) L.push(pad('未收', 11) + `${jobs.unseen} 条结果没收 · 最早 ${fmtIso(jobs.oldestEndedAt)}`);
