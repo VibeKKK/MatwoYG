@@ -25,6 +25,7 @@ const ENTRY = { 'readable': 'readable.cjs', 'mock-utils': 'mock-utils.cjs', 'sna
 const SKIP = new Set(['readable', 'mock-utils', 'snapshot-recorder', 'decorator-handler']);
 
 const TABLE = {
+  'fixed-queue': { judge: 'judge.cjs', ref: '_external/undici/lib/dispatcher/fixed-queue.js', stub: 'dispatch/mines/fixed-queue/stub.cjs', flags: ['json', '--drive'] },
   'socks5-utils': { judge: 'judge.cjs', ref: '_external/undici/lib/core/socks5-utils.js', stub: 'dispatch/mines/socks5-utils/stub.cjs', flags: ['json', '--drive'] },
   'readable': { judge: 'judge.cjs', ref: '_external/undici/lib/api/readable.js', stub: 'dispatch/mines/readable/stub' },
   'errors': { judge: 'judge.cjs', ref: '_external/undici/lib/core/errors.js', stub: 'dispatch/mines/errors/stub' },

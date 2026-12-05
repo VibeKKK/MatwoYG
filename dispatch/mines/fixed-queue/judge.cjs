@@ -10,6 +10,17 @@ const cp = require('node:child_process')
 const MINE = __dirname
 const UD = path.resolve(MINE, '..', '..', '..', '_external', 'undici')
 
+// --drive 追加 14 条深度断言（跨块边界 / 块满迁移 / undefined 空洞 / 取空复用 / 万级 FIFO）
+function driveExtra (candFile) {
+  const cp2 = require('node:child_process')
+  const r = cp2.spawnSync(process.execPath, [path.join(MINE, 'drive.cjs'), candFile], { encoding: 'utf8', timeout: 180000 })
+  const out = String(r.stdout || '')
+  const m = out.match(new RegExp('([0-9]+) 通过 / ([0-9]+) 失败'))
+  if (!m) return { passed: 0, failed: 14, names: ['深度驱动没跑起来：' + String(r.stderr || out).slice(0, 110)] }
+  const lines = out.split(String.fromCharCode(10)).map((l) => l.split(String.fromCharCode(13)).join(''))
+  return { passed: Number(m[1]), failed: Number(m[2]), names: lines.filter((l) => l.trim().startsWith('FAIL')).map((l) => l.trim().slice(0, 100)) }
+}
+
 function main () {
   const cand = process.argv[2]
   if (!cand) { console.log(JSON.stringify({ tests: 0, passed: 0, failed: 0, failNames: ['no candidate'] })); process.exit(4) }
@@ -24,11 +35,19 @@ function main () {
     const r = cp.spawnSync(process.execPath, ['--test', 'test/fixed-queue.js'], { cwd: tmp, encoding: 'utf8', timeout: 120000 })
     const out = (r.stdout || '') + (r.stderr || '')
     const num = (re) => { const m = out.match(re); return m ? Number(m[1]) : 0 }
-    const passed = num(/pass ([0-9]+)/)
-    const failed = num(/fail ([0-9]+)/)
+    let passed = num(/pass ([0-9]+)/)
+    let failed = num(/fail ([0-9]+)/)
     const failNames = []
     for (const line of out.split(String.fromCharCode(10))) {
       if (line.indexOf('\u2716') >= 0 || line.indexOf('not ok') >= 0) failNames.push(line.trim().slice(0, 120))
+    }
+    // tests 在 --drive 并入之后再算
+    const withDrive = process.argv.includes('--drive')
+    if (withDrive) {
+      const d = driveExtra(cand)
+      passed += d.passed
+      failed += d.failed
+      failNames.push(...d.names)
     }
     const tests = passed + failed
     console.log(JSON.stringify({ tests, passed, failed, failNames }))

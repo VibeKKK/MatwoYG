@@ -1,8 +1,29 @@
 {
-  "ref": 2,
-  "total": 2,
+  "id": "fixed-queue",
+  "upstream": "_external/undici/lib/dispatcher/fixed-queue.js",
+  "judge": "judge.cjs",
+  "shape": {
+    "asserts": 2,
+    "ref": 2,
+    "stub": 0,
+    "ours": 2,
+    "source": "undici test/fixed-queue.js"
+  },
+  "drive": {
+    "asserts": 14,
+    "ref": 14,
+    "stub": 0,
+    "ours": 14,
+    "file": "dispatch/mines/fixed-queue/drive.cjs"
+  },
+  "real": null,
+  "total": 16,
+  "ref": 16,
   "stub": 0,
-  "at": "2026-12-04T07:32:00.988Z",
-  "by": "remeasure",
-  "judge": "judge.cjs"
+  "ours": 16,
+  "upstreamTest": "test/fixed_queue_drive.test.mjs",
+  "measuredAt": "2026-12-05",
+  "note": "16 条 = 上游自带 2 + 深度驱动 14（跨块边界 2049 / 三块 5000 / 块满迁移 4097 / 万级 FIFO / 0·false·空串 是合法数据 / push(undefined) 是空洞会卡队列）。第 6 条按上游真实语义写成「空洞卡住」，不是我们该修的 bug。",
+  "at": "2026-12-05T07:25:55.708Z",
+  "by": "remeasure"
 }
