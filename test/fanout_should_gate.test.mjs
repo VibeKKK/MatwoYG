@@ -40,10 +40,14 @@ t('runFanout 里有 CITE_RE 与 requireCitation', () => {
   assert.match(run, /const CITE_RE =/);
   assert.match(run, /const requireCitation = \(rv\) =>/);
 });
-t('无引文的 REVISE 降级为 none 并留 downgraded 标记', () => {
+t('无引文的 REVISE 不再被改写成没结论（fe4a1d4 之后）', () => {
+  // 依据：对端提交 fe4a1d4「没给『文件:行』的 REVISE 不再降级成没结论」。
+  // 旧断言（本行原为「降级为 none 并留 downgraded 标记」）要的是 VERDICT.none 与 downgraded 标记，
+  // 那段代码已被删掉 —— 契约变了，守卫跟着改：现在要守的是「不许把父审说的话吞掉」。
   const blk = run.slice(run.indexOf('const requireCitation'), run.indexOf('const requireCitation') + 900);
-  assert.match(blk, /verdict: VERDICT\.none/);
-  assert.match(blk, /downgraded: 'revise-without-citation'/);
+  assert.doesNotMatch(blk, /verdict: VERDICT\.none/);
+  assert.doesNotMatch(blk, /downgraded: 'revise-without-citation'/);
+  assert.match(blk, /verdict: VERDICT\.revise|return rv|rv\.verdict/);
 });
 t('降级接线覆盖机械票与父审票', () => {
   // 守卫钉的是「谁经过 requireCitation」，不是括号排版。

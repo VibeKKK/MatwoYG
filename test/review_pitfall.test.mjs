@@ -37,7 +37,11 @@ const res = await runFanout({
 
 ok(!!res, '派活本身要返回结果（记账不许影响主流程）');
 const downgraded = (res.reviews || []).filter((r) => r && r.downgraded === 'revise-without-citation');
-ok(downgraded.length > 0, '这条 REVISE 应被降级为没结论（实得 ' + downgraded.length + ' 条）');
+// fe4a1d4（2026-12-06）之后：没引文的 REVISE 不再降级成「没结论」，只标 weak:true 并照常触发重做。
+// 旧断言（「应被降级为没结论」）守的是被删掉的行为 —— 契约变了，改守「父审说的话不许被吞」。
+ok(downgraded.length === 0, '不再降级成没结论（实得 ' + downgraded.length + ' 条）');
+const weak = (res.reviews || []).filter((r) => r && r.weak === true);
+ok(weak.length > 0, '没引文的 REVISE 应标成弱证据（实得 ' + weak.length + ' 条）');
 
 const exists = fs.existsSync(book);
 ok(exists, '坑账本文件应被创建：' + book);
