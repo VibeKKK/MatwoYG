@@ -54,7 +54,25 @@ export function cjsExportsOf(source) {
   const push = (n) => { if (n && !names.includes(n)) names.push(n); };
   // module.exports = { a, b: c, ... }
   const obj = src.match(/module\.exports\s*=\s*\{([\s\S]{0,2000}?)\}/);
-  if (obj) for (const m of obj[1].matchAll(/([A-Za-z_$][\w$]*)\s*(?::|,|\})/g)) push(m[1]);
+  // 末尾那个名字后面常常什么都没有（`{ A, B\n}` —— 捕获到的是 "A, B\n"，没有收尾的 `}`），
+  // 旧写法要求名字后必须跟 : , } 三者之一，于是**最后一个导出永远抓不到**：
+  // undici 的 `lib/web/cache/cachestorage.js` 写 `module.exports = { CacheStorage }`，
+  // 解析出 0 个导出 → carve 报「这个单元没有导出，切不出题」。补 `$` 兜住末尾。
+  if (obj) for (const m of obj[1].matchAll(/([A-Za-z_$][\w$]*)\s*(?::|,|\}|$)/g)) push(m[1]);
+  // `{ B: c }` 里的 `c` 是**值**、不是对外名字（`{ B: c }` 只导出 B）。
+  // 上面那一轮会把 c 也抓进来，导致种子多造一个不存在的符号 —— 这里把「只当过值」的名字剔掉。
+  if (obj) {
+    const asValue = new Set();
+    const asKey = new Set();
+    for (const m of obj[1].matchAll(/([A-Za-z_$][\w$]*)\s*:\s*([A-Za-z_$][\w$]*)/g)) {
+      asKey.add(m[1]);
+      asValue.add(m[2]);
+    }
+    for (const v of asValue) if (!asKey.has(v)) {
+      const i = names.indexOf(v);
+      if (i >= 0) names.splice(i, 1);
+    }
+  }
   // module.exports = class X / function x / new X()
   const one = src.match(/module\.exports\s*=\s*(?:class|function)\s+([A-Za-z_$][\w$]*)/);
   if (one) push(one[1]);

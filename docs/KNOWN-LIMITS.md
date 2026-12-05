@@ -25,7 +25,12 @@
 ## 2. 判官层面的已知盲区
 
 - ~~`dispatch/mines/proxy-agent` 的 https 目标：我们的实现没有接 CONNECT 隧道~~ —— **已消除**（2026-12-05）：CONNECT→TLS 真隧道打通，本地假代理把 CONNECT 接到 openssl 现签的 TLS 源站，验证到「拿到源站正文 tls-ok」。共同 8 条两端都满分；另有 4 条隧道专属断言只在 `PA_OURS_ONLY=1` 计入 —— **上游 undici 的 https 分支走 `this[kClient].connect` 路径，在本沙箱下不可测**（报 `this[kClient].connect is not a function`），所以不许拿那 4 条给它判红。
-- `undici` 的 CJS 模块族：**已打通**（`memory-cache-store` 20 例 + 17 条驱动 = 37/37、`sqlite-cache-store` 17/17，实现都在 `exp/cache/*.cjs`）。仍未做的只剩「自动 carve 出 CJS 矿脉」（现在是手工建矿）。
+- `undici` 的 CJS 模块族：**已打通**（`memory-cache-store` 20 例 + 17 条驱动 = 37/37、`sqlite-cache-store` 17/17，实现都在 `exp/cache/*.cjs`）。自动 carve 也在 2026-12-05 接通 —— 卡点不是 carve 不支持 CJS（它一直支持，会造 `module.exports` 桩），而是 `quarry/lib/seam.mjs` 的 `cjsExportsOf` **抓不到对象字面量里的最后一个名字**：`module.exports = { CacheStorage }` 解析出 0 个导出 → carve 报「这个单元没有导出，切不出题」，整条支线看起来像不支持。修法见 `test/seam_cjs_exports.test.mjs`（另修：`{ B: c }` 的值 `c` 曾被当成导出名）。
+- **外部可绑定矿已尽**（2026-12-05 实测，不是估计）：
+  - `undici`：196 个测试文件，`mine-screen` 判「8 个 strict、4 个同名可绑定」——那 4 个全都已经在 `dispatch/mines/` 里；其余测试要么 `require('..')` 打整包、要么要真服务器（`retry-handler.js` 1916 行 / 24 用例，但 `require('..')` + tspl + fake-timers + 真 http server）。
+  - 其余 `_external` 仓：`dlv`/`esre`/`mitt`/`ms`/`plimit` 判「换仓」（框架不可跑或不同名）；`is` 有 1 个 strict，但 `test/test.ts` 依赖 jsdom / rxjs / tempy / expect-type 且要 `--experimental-transform-types`，实跑 `✖ test/test.ts` → 不可用。
+  - 结论：**再靠「搬别人的测试」涨密度已经没油了**；要继续涨只能自造判官（必须记 `by:'ai'`，不进 external 占比）或从 git 历史造（`regress`，已 13 条）。
+- `dispatch/mines/cachestorage`（第三个 CJS 单元）：能 carve，但判官是 WPT runner（`test/web-platform-tests/runner/test-runner.mjs`），assay 报「判官不可吐 JSON」→ `mine` 如实记「判官不可信（assay 没过）」并跳过整座矿，**没有把失败判成成功**。这类「能切但判官吐不出机器可读结果」的矿应当直接不建。
 
 ## 3. 超时口径必须分层
 
