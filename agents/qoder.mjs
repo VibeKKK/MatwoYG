@@ -8,11 +8,46 @@
 // 登录必须在 Qoder 客户端里做一次（浏览器 OAuth），命令行无法代办。
 // 未登录时 askQoder 会抛明确错误，探活判 ready=false —— 绝不假装通道可用。
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const DEFAULTS = {
-  exe: process.env.QODER_CLI
-    || 'D:\\code app\\ai code\\Qwen work\\QwenWorkCN\\2.1.0-26111906\\resources\\bin\\qoderclicn.exe',
-};
+// QwenWorkCN 的版本目录名形如 2.3.4-26113001。升级会换目录名，所以按版本号取最大的一层，
+// 而不是把版本写死（写死的话客户端一升级，默认路径就指向一个不存在的目录）。
+const QODER_ROOT = 'D:\\code app\\ai code\\Qwen work\\QwenWorkCN';
+
+function versionRank(name) {
+  const m = String(name).match(/^(\d+(?:\.\d+)*)/);
+  return m ? m[1].split('.').map(Number) : null;
+}
+
+function cmpVersion(a, b) {
+  const va = versionRank(a) || [];
+  const vb = versionRank(b) || [];
+  for (let i = 0; i < Math.max(va.length, vb.length); i += 1) {
+    const d = (va[i] || 0) - (vb[i] || 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+function latestQoderExe() {
+  let dirs = [];
+  try {
+    dirs = fs.readdirSync(QODER_ROOT, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && versionRank(d.name))
+      .map((d) => d.name)
+      .sort(cmpVersion)
+      .reverse();
+  } catch { return ''; }
+  for (const name of dirs) {
+    const exe = path.join(QODER_ROOT, name, 'resources', 'bin', 'qoderclicn.exe');
+    if (fs.existsSync(exe)) return exe;
+  }
+  return dirs.length ? path.join(QODER_ROOT, dirs[0], 'resources', 'bin', 'qoderclicn.exe') : '';
+}
+
+/** 解析好的可执行文件路径：QODER_CLI 优先，否则取 QwenWorkCN 下版本号最大的目录。 */
+export const QODER_EXE = process.env.QODER_CLI || latestQoderExe();
 
 export const meta = {
   name: 'qoder',
@@ -30,7 +65,7 @@ function runCli(args, opts = {}) {
     const e = { ...process.env };
     delete e.ELECTRON_RUN_AS_NODE;
     delete e.NODE_OPTIONS;
-    const child = spawn(DEFAULTS.exe, args, {
+    const child = spawn(QODER_EXE, args, {
       cwd: cwd || process.cwd(),
       env: e,
       shell: false,
@@ -72,11 +107,15 @@ export async function probeQoder() {
  */
 export async function askQoder(prompt, opts = {}) {
   const { cwd, timeoutMs = 300000, model, tools } = opts;
-  const args = ['-p', '--permission-mode', 'bypass_permissions', '--no-session-persistence'];
-  if (cwd) args.push('-w', cwd);
+  const args = ['-p', '--permission-mode', 'bypass_permissions', '--no-session-persistence', '--thinking', 'disabled', '-m', String(model || process.env.QODER_MODEL || 'Fast')];
+  if (cwd && fs.existsSync(cwd)) args.push('-w', cwd); // 2026-12-01：不存在的 cwd 会让 CLI 直接 exit 42 且零输出（fanout 子会话的 worktree 会传进来）
   if (tools) args.push('--tools', tools);
   if (model) args.push('-m', model);
-  const r = await runCli(args, { cwd, timeoutMs, stdinData: prompt });
+  const safeCwd = (cwd && fs.existsSync(cwd)) ? cwd : undefined; // 不存在的 cwd 会让 spawn 直接 ENOENT（fanout 子会话传 worktree）
+  let r = await runCli(args.concat([prompt]), { cwd: safeCwd, timeoutMs });
+  if ((!r.out || !String(r.out).trim()) && !r.timedOut && !r.spawnError) {
+    r = await runCli(args, { cwd: safeCwd, timeoutMs, stdinData: prompt }); // 位置参数没吐出东西时退回 stdin
+  }
   const text = String(r.out || '').trim();
   const all = text + (r.err || '');
   if (NOT_LOGGED.test(all)) throw new Error('qoder 通道未登录：在 Qoder 客户端里 /login 一次，命令行无法代办');

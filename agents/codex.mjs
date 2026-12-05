@@ -56,7 +56,7 @@ export async function askCodex(prompt, opts = {}) {
     child.on('close', (code) => {
       const text = extractCodexAnswer(out);
       const broken = /app-server client|os error 5|拒绝访问/.test(err + out);
-      finish({ ok: code === 0 && !!text.trim() && !broken, addedText: broken ? '' : text, exitCode: code, stderr: err.slice(-500), error: broken ? 'app-server 初始化被拒（os error 5）' : (code === 0 ? null : 'exit ' + code) });
+      finish({ ok: code === 0 && !!text.trim() && !broken, addedText: broken ? '' : text, exitCode: code, stderr: err.slice(-500), error: broken ? 'app-server 初始化被拒（os error 5）' : (code === 0 ? '没有输出（stdout 为空，通常 = CLI 跑起来了但没说话）' : 'exit ' + code) });
     });
     const timer = setTimeout(() => { try { child.kill(); } catch {} finish({ ok: false, timedOut: true, error: 'timeout ' + timeoutMs + 'ms', addedText: '' }); }, timeoutMs);
     child.on('close', () => clearTimeout(timer));
