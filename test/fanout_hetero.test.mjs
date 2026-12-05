@@ -119,8 +119,15 @@ await ta('异源父审没给票 → 先换别的异源，全换不到才退回�
   // ① trae 钝、codebuddy 能答 → 换到 codebuddy（异源不吃亏）
   const r1 = await runFanout({
     task: 't', parts: 2, lanes: ['codebuddy'], autoLanes: false, probes: PROBES, ask: childAsk,
-    reviewAsk: placeholder, reviewLane: 'trae', preGate: false, reviewChunk: 0,
-    reviewAsks: { trae: placeholder, codebuddy: okReview, qoder: placeholder, deepseek: placeholder },
+    // noPreGate 才是真开关（lib/fanout-run.mjs:866 的 opts.noPreGate）。
+    // 只传 preGate:false 不认，机械闸门照跑 —— 而子会话的假答案是 '答案'，
+    // 里面没有任何「文件:行」，preGateAll 直接判 REVISE，父审根本没机会被叫起来，
+    // 这条测试想测的「异源没给票 → 换人」就永远走不到（2026-12-06 实测确认）。
+    reviewAsk: placeholder, reviewLane: 'trae', preGate: false, noPreGate: true, reviewChunk: 0,
+    // REVIEW_ORDER 2026-12-04 改过（doubao 提到第 5、trae 降到第 7），
+    // 换人链按新顺序走，所以 doubao 必须也注入 placeholder —— 不给的话它会被 resolveAsk 真起进程，
+    // 结果就按机器状态漂移（2026-12-06 实测：真跑 doubao 答了 PASS，断言拿到 'doubao'）。
+    reviewAsks: { trae: placeholder, doubao: placeholder, workbuddy: placeholder, codebuddy: okReview, qoder: placeholder, deepseek: placeholder },
   });
   assert.strictEqual(r1.reviewWanted, 'trae', '原本那条异源要留着');
   assert.strictEqual(r1.reviewLane, 'codebuddy', '换人后 reviewLane 必须是真实在用的那条');
@@ -130,10 +137,14 @@ await ta('异源父审没给票 → 先换别的异源，全换不到才退回�
   // ② 所有异源都钝 → 退回主力自审，并进 rounds 台账
   const r2 = await runFanout({
     task: 't', parts: 2, lanes: ['codebuddy'], autoLanes: false, probes: PROBES, ask: childAsk,
-    reviewAsk: placeholder, reviewLane: 'trae', preGate: false, reviewChunk: 0,
+    // noPreGate 才是真开关（lib/fanout-run.mjs:866 的 opts.noPreGate）。
+    // 只传 preGate:false 不认，机械闸门照跑 —— 而子会话的假答案是 '答案'，
+    // 里面没有任何「文件:行」，preGateAll 直接判 REVISE，父审根本没机会被叫起来，
+    // 这条测试想测的「异源没给票 → 换人」就永远走不到（2026-12-06 实测确认）。
+    reviewAsk: placeholder, reviewLane: 'trae', preGate: false, noPreGate: true, reviewChunk: 0,
     // codebuddy 也要设成钝的：不设的话它会真起进程并答出来，那就成了「换人成功」而不是「退回主力」，
     // 这条断言的意图（异源全灭后的兜底路径）就测不到了。
-    reviewAsks: { trae: placeholder, qoder: placeholder, deepseek: placeholder, codebuddy: placeholder },
+    reviewAsks: { trae: placeholder, doubao: placeholder, workbuddy: placeholder, qoder: placeholder, deepseek: placeholder, codebuddy: placeholder },
   });
   assert.strictEqual(r2.reviewLane, 'codebuddy', '退回后 reviewLane 必须是真实在用的那条');
   assert.strictEqual(r2.reviewWanted, 'trae', '原本那条异源要留着');
