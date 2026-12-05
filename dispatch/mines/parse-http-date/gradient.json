@@ -1,8 +1,29 @@
 {
-  "ref": 6,
-  "total": 6,
+  "id": "parse-http-date",
+  "upstream": "_external/undici/lib/util/date.js",
+  "judge": "judge.mjs",
+  "shape": {
+    "asserts": 6,
+    "ref": 6,
+    "stub": 0,
+    "ours": 6,
+    "source": "undici test/utils/date.js"
+  },
+  "drive": {
+    "asserts": 10,
+    "ref": 10,
+    "stub": 0,
+    "ours": 10,
+    "file": "dispatch/mines/parse-http-date/drive.mjs"
+  },
+  "real": null,
+  "total": 16,
+  "ref": 16,
   "stub": 0,
-  "at": "2026-12-04T07:26:18.759Z",
-  "by": "remeasure",
-  "judge": "judge.mjs"
+  "ours": 16,
+  "upstreamTest": "test/date_drive.test.mjs",
+  "measuredAt": "2026-12-05",
+  "note": "16 条 = 上游自带 6 + 深度驱动 10。两条断言按上游真实语义改写（非补零日期被拒、尾随空白被拒）——我第一版假设它们该被接受，上游与我们一起红，说明断言错了。另修了我们产物的扩展名错误：CJS 内容放在 .mjs 里，ESM 里 module is not defined；现拆成 date.cjs 本体 + date.mjs 门面。",
+  "at": "2026-12-05T07:31:53.960Z",
+  "by": "remeasure"
 }

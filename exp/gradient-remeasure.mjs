@@ -34,7 +34,7 @@ const TABLE = {
   'decorator-handler': { judge: 'judge.cjs', ref: '_external/undici/lib/handler/decorator-handler.js', stub: 'dispatch/mines/decorator-handler/stub' },
   'dispatcher': { judge: 'judge.cjs', ref: '_external/undici/lib/dispatcher/dispatcher.js', stub: 'exp/dispatcher/stub.cjs' },
   'coreutil': { judge: 'judge.cjs', ref: '_external/undici/lib/core/util.js', stub: 'dispatch/mines/coreutil/stub/util.js' },
-  'parse-http-date': { judge: 'judge.mjs', ref: 'dispatch/mines/parse-http-date/__ref.js', stub: 'exp/date/stub.mjs' },
+  'parse-http-date': { judge: 'judge.mjs', ref: '_external/undici/lib/util/date.js', stub: 'exp/date/stub.mjs', flags: ['--drive'] },
   'verified-change': { judge: 'judge.mjs', ref: 'dispatch/mines/verified-change/_ref.mjs', stub: 'dispatch/mines/verified-change/seed.mjs' },
   'nanoid-core': { judge: 'judge.mjs', ref: '_external/nanoid', stub: 'dispatch/mines/nanoid-core/stub' },
   'decompress': { judge: 'judge.cjs', ref: '_external/undici/lib/interceptor/decompress.js', stub: 'dispatch/mines/decompress/stub/decompress.js', flags: ['json', '--drive'] },

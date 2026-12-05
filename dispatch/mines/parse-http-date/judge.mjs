@@ -18,6 +18,16 @@ const TEST_SRC = path.join(HERE, 'test', 'utils', 'date.js')
 const FEAT_SRC = path.join(HERE, 'lib', 'util', 'runtime-features.js')
 const CASE_COUNT = 6 // 题面声明的例数：分母用它，而不是实测，防止「崩在 3 条」被算成 3/3
 
+// --drive 追加 10 条边界断言（RFC850 两位年 / asctime / 非补零与非 GMT 被拒 / 返回 undefined 而非 NaN）
+function driveExtra (cand) {
+  const r = spawnSync(process.execPath, [path.join(HERE, 'drive.mjs'), cand], { encoding: 'utf8', timeout: 180000 })
+  const out = String(r.stdout || '')
+  const m = out.match(new RegExp('([0-9]+) 通过 / ([0-9]+) 失败'))
+  if (!m) return { pass: 0, fail: 10, names: ['深度驱动没跑起来：' + String(r.stderr || out).slice(0, 110)] }
+  const lines = out.split(String.fromCharCode(10)).map((l) => l.split(String.fromCharCode(13)).join(''))
+  return { pass: Number(m[1]), fail: Number(m[2]), names: lines.filter((l) => l.trim().startsWith('FAIL')).map((l) => l.trim().slice(0, 100)) }
+}
+
 const artifact = process.argv[2]
 if (!artifact || !fs.existsSync(artifact)) {
   console.log(JSON.stringify({ passed: 0, total: CASE_COUNT, fail: ['artifact 不存在'], detail: { pass: 0, fail: CASE_COUNT } }))
@@ -78,4 +88,11 @@ const result = {
   detail: { pass: passed, fail: sumFail ? Number(sumFail[1]) : fails.length }
 }
 if (!sumPass && fails.length === 0) result.note = '测试没跑起来：' + (err || out).slice(-200)
+if (process.argv.includes('--drive')) {
+  const d = driveExtra(artifact)
+  result.passed += d.pass
+  result.total += d.pass + d.fail
+  result.fail.push(...d.names)
+  result.detail = { pass: result.passed, fail: result.fail.length }
+}
 console.log(JSON.stringify(result))
