@@ -67,6 +67,7 @@ import { makeBoardVerb } from './lib/board-cli.mjs';
 import { makeRegressVerb } from './lib/regress-cli.mjs';
 import { readHealthFromLog, renderHealth, laneFailureKinds, readEntriesFromLog } from './lib/lane-health.mjs';
 import { reconcile, formatReconcile } from './lib/reconcile.mjs';
+import { classifyOrphans, formatOrphans } from './lib/orphan.mjs';
 import { parseWish, formatWish } from './lib/vow.mjs';
 import { makeTailVerb, makeStopVerb } from './lib/runs-cli.mjs';
 import { collectSelfcheck, renderSelfcheck } from './lib/selfcheck.mjs';
@@ -1340,6 +1341,32 @@ function cmdReconcile(args = []) {
   if (args.includes('--json')) { process.stdout.write(JSON.stringify(r, null, 2) + '\n'); RESULT.data.reconcile = r; return EXIT.ok; }
   process.stdout.write(formatReconcile(r) + '\n');
   RESULT.data.reconcile = { verdict: r.verdict, stats: r.stats };
+  return EXIT.ok;
+}
+
+// 账本与产物对账：花了钱的批次，产物到底在不在。
+// 为什么要有这条命令：930 个批次里 834 个只有账、没有 .atw/fanout/ 目录（$43.74），
+// 于是「这批谁判的、通过率多少」全都无法复核 —— 而之前所有统计都默认「有账==跑过」。
+function cmdOrphans(args = []) {
+  const i = args.indexOf('--since');
+  const sinceDays = i >= 0 && Number(args[i + 1]) > 0 ? Number(args[i + 1]) : null;
+  // 上限默认 5%：这条命令既是对账，也是一条判据。默认就带红/绿语义，
+  // 免得「要判它」的地方还得自己解析 --json（判据能少一层解析就少一处出错）。
+  const m = args.indexOf('--max');
+  const maxRaw = m >= 0 ? Number(args[m + 1]) : NaN;
+  const max = Number.isFinite(maxRaw) ? maxRaw : 0.05;
+  const noFail = args.includes('--no-fail');
+  const r = classifyOrphans(HERE, { sinceDays });
+  RESULT.data.orphans = r;
+  if (args.includes('--json')) process.stdout.write(JSON.stringify(r, null, 2) + '\n');
+  else process.stdout.write(formatOrphans(r, { max: noFail ? null : max }) + '\n');
+  if (!noFail && r.rate > max) {
+    if (!args.includes('--json')) {
+      process.stdout.write('\n✗ 孤儿率 ' + (r.rate * 100).toFixed(1) + '% 超过上限 ' + (max * 100).toFixed(1)
+        + '% —— 花了钱没留产物的批次，事后谁都无法复核\n');
+    }
+    return EXIT.accept;
+  }
   return EXIT.ok;
 }
 
@@ -3286,7 +3313,7 @@ async function cmdDod(args = [], R = RESULT) {
 // 用 makeBuildVerb 收 ctx 注入，是为了让「合并判得对不对」能在不花钱的离线夹具里验。
 const buildVerb = makeBuildVerb({ EXIT, RESULT, HERE, die });
 
-const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, history: cmdHistory, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
+const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, history: cmdHistory, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, orphans: cmdOrphans, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {
