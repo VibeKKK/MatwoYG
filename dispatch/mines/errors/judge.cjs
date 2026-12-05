@@ -56,10 +56,27 @@ function judge(artifact) {
   }
 }
 
+// --drive 追加 15 条深度断言（UND_ERR 标记位 / name 偏差 / options 解构 / cause 透传 / 空串回落）
+function driveExtra (candFile) {
+  const r = spawnSync(process.execPath, [path.join(HERE, 'drive.cjs'), path.resolve(candFile)], { encoding: 'utf8', timeout: 180000 });
+  const out = String(r.stdout || '') + String(r.stderr || '');
+  const m = out.match('([0-9]+) 通过 / ([0-9]+) 失败');
+  if (!m) return { passed: 0, failed: 15, names: ['深度驱动没跑起来：' + out.slice(0, 120)] };
+  const names = out.split(String.fromCharCode(10)).filter((l) => l.includes('FAIL')).map((l) => l.trim().slice(0, 120));
+  return { passed: Number(m[1]), failed: Number(m[2]), names };
+}
+
 module.exports = { judge };
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {
   const res = judge(process.argv[2]);
+  if (process.argv.includes('--drive') && process.argv[2]) {
+    const d = driveExtra(process.argv[2]);
+    res.passed += d.passed;
+    res.total += d.passed + d.failed;
+    res.fail = (res.fail || []).concat(d.names);
+    res.ok = res.ok && d.failed === 0;
+  }
   process.stdout.write(JSON.stringify(res) + '\n');
   process.exit(res.ok ? 0 : 4);
 }

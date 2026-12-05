@@ -28,7 +28,7 @@ const TABLE = {
   'fixed-queue': { judge: 'judge.cjs', ref: '_external/undici/lib/dispatcher/fixed-queue.js', stub: 'dispatch/mines/fixed-queue/stub.cjs', flags: ['json', '--drive'] },
   'socks5-utils': { judge: 'judge.cjs', ref: '_external/undici/lib/core/socks5-utils.js', stub: 'dispatch/mines/socks5-utils/stub.cjs', flags: ['json', '--drive'] },
   'readable': { judge: 'judge.cjs', ref: '_external/undici/lib/api/readable.js', stub: 'dispatch/mines/readable/stub' },
-  'errors': { judge: 'judge.cjs', ref: '_external/undici/lib/core/errors.js', stub: 'dispatch/mines/errors/stub' },
+  'errors': { judge: 'judge.cjs', ref: '_external/undici/lib/core/errors.js', stub: 'dispatch/mines/errors/stub/errors.cjs', flags: ['--drive'] },
   'mock-utils': { judge: 'judge.cjs', ref: '_external/undici/lib/mock/mock-utils.js', stub: 'dispatch/mines/mock-utils/stub' },
   'snapshot-recorder': { judge: 'judge.cjs', ref: '_external/undici/lib/core/snapshot-recorder.js', stub: 'dispatch/mines/snapshot-recorder/stub' },
   'decorator-handler': { judge: 'judge.cjs', ref: '_external/undici/lib/handler/decorator-handler.js', stub: 'dispatch/mines/decorator-handler/stub' },
@@ -46,8 +46,10 @@ function materialize(p, entry) {
   let st; try { st = fs.statSync(abs); } catch { return { dir: abs }; }
   if (!st.isFile() || !entry) return { dir: abs };
   const d = fs.mkdtempSync(path.join(ROOT, '.tmp-grad-'));
-  fs.copyFileSync(abs, path.join(d, entry));
-  return { dir: d, tmp: d };
+  const copy = path.join(d, entry);
+  fs.copyFileSync(abs, copy);
+  // 有的判官要吃「文件路径」（它自己做沙箱），有的要吃「目录」。两个都给，调用方按需取。
+  return { dir: d, tmp: d, file: copy };
 }
 
 function runJudge(mineDir, judge, cand, flags) {
@@ -84,8 +86,8 @@ for (const [id, t] of Object.entries(TABLE)) {
   if (!fs.existsSync(path.join(mineDir, t.judge))) { failed.push(id + '（没有 ' + t.judge + '）'); continue; }
   const ra = materialize(t.ref, ENTRY[id]);
   const rb = materialize(t.stub, ENTRY[id]);
-  const a = runJudge(mineDir, t.judge, ra.dir, t.flags);
-  const b = runJudge(mineDir, t.judge, rb.dir, t.flags);
+  const a = runJudge(mineDir, t.judge, ra.file || ra.dir, t.flags);
+  const b = runJudge(mineDir, t.judge, rb.file || rb.dir, t.flags);
   if (ra.tmp) fs.rmSync(ra.tmp, { recursive: true, force: true });
   if (rb.tmp) fs.rmSync(rb.tmp, { recursive: true, force: true });
   if (!a.v || !b.v || a.v.total <= 0 || b.v.total <= 0) {

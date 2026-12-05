@@ -66,7 +66,11 @@ async function warmOne(lane, timeoutMs) {
   try { out = await ask(buildPrompt(), { timeoutMs }); }
   catch (e) { return { lane: id, ok: false, ms: Date.now() - t0, why: '调用失败：' + String((e && e.message) || e).slice(0, 140) }; }
   const ms = Date.now() - t0;
-  const text = out && typeof out === 'object' ? (out.text || out.content || out.answer || '') : out;
+  // 取正文：各通道字段名不同（trae/deepseek 用 addedText、qwen/workbuddy 用 text、doubao 用 addedText/answer）。
+  // 2026-12-05 踩过：只读 text 会把 trae 的真实回答当成 0 字符，把能用的通道判死。
+  const text = out && typeof out === 'object'
+    ? (out.addedText || out.text || out.content || out.answer || '')
+    : out;
   const j = judgeAnswer(text);
   return { lane: id, ok: j.ok, ms, why: j.ok ? '' : j.why, cite: j.cite || null, chars: String(text || '').length };
 }
