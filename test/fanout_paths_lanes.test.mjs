@@ -15,25 +15,35 @@ const ok = (name, cond, detail) => {
 const cwd = process.cwd();
 const onlyRelative = (t) => checkTaskPaths(t, { cwd, exists: () => false });
 
-console.log('[#10] 绝对路径一律拦（含带空格的）');
-ok('盘符反斜杠', onlyRelative('改 D:\\ai project\\ai team work\\lib\\x.mjs 里的函数').ok === false);
-ok('盘符正斜杠', onlyRelative('看 C:/Users/kkk/.dsh/agents/a.mjs').ok === false);
-ok('Git Bash 风格', onlyRelative('读 /d/ai project/ai team work/lib/x.mjs').ok === false);
-ok('拦下时给出占位符建议', (() => {
+console.log('[#10] 默认只提醒，不拦（2026-12-06 改语义）');
+ok('盘符反斜杠 默认放过', onlyRelative('改 D:\\ai project\\ai team work\\lib\\x.mjs 里的函数').ok === true);
+ok('盘符反斜杠 仍然认出命中了路径', onlyRelative('改 D:\\ai project\\ai team work\\lib\\x.mjs 里的函数').hits.length > 0);
+ok('Git Bash 风格 默认放过', onlyRelative('读 /d/ai project/ai team work/lib/x.mjs').ok === true);
+ok('提醒里给出占位符建议', (() => {
   const r = onlyRelative('改 D:\\work\\lib\\x.mjs');
   return r.hits.length > 0 && r.hits.every((h) => h.suggest);
 })());
-ok('拦下时给出改写提示', onlyRelative('改 D:\\work\\lib\\x.mjs').hint.includes('--allow-paths'));
+ok('hint 指向 --strict-paths', onlyRelative('改 D:\\work\\lib\\x.mjs').hint.includes('--strict-paths'));
 
-console.log('[#10] 仓库里真实存在的相对路径也拦');
+console.log('[#10] strict 模式恢复硬拦');
+const strictOnly = (t) => checkTaskPaths(t, { cwd, exists: () => false, strict: true });
+ok('strict：盘符反斜杠被拦', strictOnly('改 D:\\work\\lib\\x.mjs').ok === false);
+ok('strict：Git Bash 风格被拦', strictOnly('读 /d/ai project/lib/x.mjs').ok === false);
+ok('strict：干净任务照过', strictOnly('给「lib 下那个模块」加参数').ok === true);
+
+console.log('[#10] clean 字段独立于 strict');
 const existsStub = (p) => p.endsWith('mine.mjs') || p.endsWith('fanout.mjs');
-ok('存在的相对路径被拦', checkTaskPaths('给 owta/mine.mjs 加一个 --jobs', { cwd, exists: existsStub }).ok === false);
-ok('不存在的相对路径放过', checkTaskPaths('给 owta/nope.mjs 加一个 --jobs', { cwd, exists: existsStub }).ok === true);
+ok('默认模式：命中但 clean=false', (() => {
+  const r = checkTaskPaths('给 owta/mine.mjs 加一个 --jobs', { cwd, exists: existsStub });
+  return r.ok === true && r.clean === false;
+})());
+ok('strict 模式：同一任务被拦', checkTaskPaths('给 owta/mine.mjs 加一个 --jobs', { cwd, exists: existsStub, strict: true }).ok === false);
+ok('不存在的相对路径：clean=true', checkTaskPaths('给 owta/nope.mjs 加一个 --jobs', { cwd, exists: existsStub }).clean === true);
 
 console.log('[#10] 不误伤：命名约定、纯描述、代码词');
 ok('「lib 下那个模块」放过', checkTaskPaths('给「lib 下负责派活的模块」加一个参数', { cwd, exists: existsStub }).ok === true);
 ok('动词名放过', checkTaskPaths('pr 动词要能写成可贴出去的草稿', { cwd, exists: existsStub }).ok === true);
-ok('URL 不算仓库路径', checkTaskPaths('参考 https://example.com/a/b 的写法', { cwd, exists: existsStub }).ok === true, JSON.stringify(checkTaskPaths('参考 https://example.com/a/b 的写法', { cwd, exists: existsStub }).hits));
+ok('URL 不算仓库路径', checkTaskPaths('参考 https://example.com/a/b 的写法', { cwd, exists: existsStub }).hits.length === 0);
 ok('上限生效', checkTaskPaths('a/b.mjs c/d.mjs e/f.mjs g/h.mjs i/j.mjs k/l.mjs', { cwd, exists: () => true, limit: 3 }).hits.length === 3);
 
 console.log('[#9] 失败分级：不同类型对应不同动作');
