@@ -1,6 +1,10 @@
 {
-  "ref": 9, "total": 9, "stub": 1, "ours": 9,
-  "at": "2026-12-04T17:43:36+08:00", "by": "remeasure",
-  "judge": "dispatch/mines/response/judge.cjs",
-  "source": "参考 9/9、空壳 1/9、我们 9/9（exp/response/response.js）"
+  "ref": 18,
+  "total": 18,
+  "stub": 1,
+  "at": "2026-12-05T07:06:51.846Z",
+  "by": "remeasure",
+  "judge": "judge.cjs",
+  "note": "18 条 = 形状 9 + 深度驱动 9（body 流/json/blob type/clone 双读/读后 clone 抛错/statusText/type/静态 error()）。空壳那 1 分是真的：它确实 `导出 Response 类`，其余 17 条全红。",
+  "ours": 18
 }

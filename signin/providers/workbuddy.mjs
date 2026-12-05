@@ -62,6 +62,77 @@ export function loadAuth() {
 // renderer 里自带登录态 —— 同源 fetch 连 token 都不用拿，cookie 都在。
 // 这一版只做只读探测（status 端点），不盲 POST：签没签过看不出来时乱打一发，
 // 会把「今天已签」变成「重复请求被风控」。
+
+// ── UI 签到（2026-12-05 打通，唯一的真路） ────────────────────────────────
+// 为什么只能点 UI：主进程给请求挂的那个 token（日志实测 1262~1270 字符）不落盘、
+// 不进 DPAPI，渲染进程裸 fetch 一定是 401（origin 是 file://，cookie 也带不过去）。
+// 所以「签到」这件事只能让客户端自己去做 —— 我们去点那颗「立即领取」。
+//
+// 判据不看按钮消失，看 localStorage['pcfc.lastClaimBjDay'] 变成今天（北京时间日序数）。
+// 原因：卡片本身会轮换（「Buddy加油站」只是轮播里的一屏），按钮消失可能只是轮播翻页了。
+export function bjDayOrdinal(now = Date.now()) {
+  return Math.floor((now + 8 * 3600e3) / 864e5);
+}
+
+const CLAIM_RE = /^立即领取$/;
+
+async function cdpClaimUi() {
+  const port = Number(process.env.WORKBUDDY_REMOTE_DEBUGGING_PORT || 9224);
+  const { attachUrl } = await import('../../lib/cdp.mjs');
+  let c = null;
+  try { c = await attachUrl(port, 'app.asar'); }
+  catch (e) {
+    // ATWO_WB_AUTOSTART=1 时自己把客户端带端口拉起来（默认关：那会每天弹一次窗口，
+    // 是不是愿意被弹窗该由人决定，不该由签到程序替他决定）。
+    if (process.env.ATWO_WB_AUTOSTART !== '1') {
+      return { err: 'CDP 连不上（端口 ' + port + '）：' + String((e && e.message) || e).slice(0, 100) };
+    }
+    try {
+      const { spawn } = await import('node:child_process');
+      const cmdPath = path.join(process.env.USERPROFILE || '', '.dsh', 'tools', 'workbuddy-debug.cmd');
+      spawn('cmd.exe', ['/c', 'start', '', cmdPath], { detached: true, stdio: 'ignore' }).unref();
+      for (let i = 0; i < 40 && !c; i += 1) {
+        await new Promise((s) => setTimeout(s, 1000));
+        try { c = await attachUrl(port, 'app.asar'); } catch { /* 再等 */ }
+      }
+    } catch { /* 拉不起来就走下面的 err */ }
+    if (!c) return { err: 'CDP 连不上（端口 ' + port + '，自动拉起也没成）：' + String((e && e.message) || e).slice(0, 100) };
+  }
+  try {
+    const today = bjDayOrdinal();
+    const dayBefore = await c.js("localStorage.getItem('pcfc.lastClaimBjDay')", 20000);
+    if (String(dayBefore) === String(today)) return { already: true, day: today };
+    const locate = "(() => { const out = []; const walk = (root, depth) => { if (!root || depth > 14) return;"
+      + " for (const el of root.querySelectorAll('*')) { if (el.shadowRoot) walk(el.shadowRoot, depth + 1);"
+      + " if (el.children.length > 2) continue; if ((el.textContent || '').trim() !== '立即领取') continue;"
+      + " const r = el.getBoundingClientRect(); if (r.width < 4 || r.height < 4) continue;"
+      + " out.push({ tag: el.tagName, x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }); } };"
+      + " walk(document, 0); return out; })()";
+    let btn = null;
+    for (let i = 0; i < 12 && !btn; i += 1) {
+      const f = await c.js(locate, 20000).catch(() => []);
+      if (f && f.length) btn = f.find((x) => x.tag === 'BUTTON') || f[0];
+      else await new Promise((s) => setTimeout(s, 1000));
+    }
+    if (!btn) return { err: '主页轮播里没出现「立即领取」（可能停在别的通知页，或客户端不在主页）', day: dayBefore };
+    await c.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: btn.x, y: btn.y }, 10000);
+    await new Promise((s) => setTimeout(s, 400));
+    await c.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: btn.x, y: btn.y, button: 'left', clickCount: 1 }, 10000);
+    await c.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: btn.x, y: btn.y, button: 'left', clickCount: 1 }, 10000);
+    for (let i = 0; i < 6; i += 1) {
+      await new Promise((s) => setTimeout(s, 1000));
+      const d = await c.js("localStorage.getItem('pcfc.lastClaimBjDay')", 20000).catch(() => null);
+      if (String(d) === String(today)) {
+        const credit = await c.js("(window.__ACTIVITY_DATA__ && window.__ACTIVITY_DATA__.checkinDailyCredit) || null", 20000).catch(() => null);
+        return { claimed: true, day: today, credit: Number(credit) || null, click: btn };
+      }
+    }
+    return { err: '点了「立即领取」但 claimDay 没变成今天（' + today + '）', day: dayBefore, click: btn };
+  } catch (e) {
+    return { err: 'UI 签到失败：' + String((e && e.message) || e).slice(0, 160) };
+  } finally { if (c) c.close(); }
+}
+
 async function cdpProbe() {
   const port = Number(process.env.WORKBUDDY_REMOTE_DEBUGGING_PORT || 9224);
   const { attachUrl } = await import('../../lib/cdp.mjs');
@@ -130,9 +201,20 @@ export async function checkin() {
   // 否则会被上面的通用 err 分支截走，CDP 那条路永远走不到（2026-11-28 踩到）。
   if (a.err && a.plain !== false) return done({ state: 'BLOCKED', report: a.err, next: '带 CDP 重启客户端（WORKBUDDY_REMOTE_DEBUGGING_PORT=9224）在 renderer 里直接调接口；或从 --serve 的本地端点调' });
   if (a.plain === false) {
-    // 文件侧被加密，Node 也没有登录态 → 全部在 renderer 里发（见 cdpFetchRows 注释）。
+    // 先走 UI 签到（2026-12-05：这条是唯一真能签上的路，实测 claimDay 20782 → 20792）。
+    const ui = await cdpClaimUi();
+    if (ui && ui.already) return done({ state: 'ALREADY', report: '今天已签（客户端 claimDay=' + ui.day + '）' });
+    if (ui && ui.claimed) {
+      return done({
+        state: 'OK', points: ui.credit || null,
+        report: '点「立即领取」签上了：claimDay → ' + ui.day + (ui.credit ? '，每日 ' + ui.credit + ' 分' : ''),
+        next: '这是客户端自己发的请求（token 只在主进程），所以签到必须客户端在跑且带 CDP 9224',
+      });
+    }
+    // UI 那条没成 → 退回只读探测，把「接口存在但会话过期」这类事实照实报出来。
     const p = await cdpFetchRows();
-    if (p && p.err) return done({ state: 'BLOCKED', report: a.err + '；CDP 也不行：' + p.err, next: '先按 workbuddy-debug.cmd 带端口启动并登录客户端' });
+    const uiWhy = (ui && ui.err) ? ('；UI 签到：' + ui.err) : '';
+    if (p && p.err) return done({ state: 'BLOCKED', report: a.err + uiWhy + '；CDP 也不行：' + p.err, next: '带端口启动客户端（C:/Users/kkk/.dsh/tools/workbuddy-debug.cmd）并确保停在主页，再跑 atwo signin --only workbuddy' });
     const rows = (p && p.rows) || [];
     const brief = rows.slice(0, 6).map((r) => r.url + ' → ' + (r.err ? 'err ' + r.err : r.status)).join(' · ');
     const hits = rows.filter((r) => r.status >= 200 && r.status < 300);

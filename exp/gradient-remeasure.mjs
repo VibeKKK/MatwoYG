@@ -36,6 +36,8 @@ const TABLE = {
   'parse-http-date': { judge: 'judge.mjs', ref: 'dispatch/mines/parse-http-date/__ref.js', stub: 'exp/date/stub.mjs' },
   'verified-change': { judge: 'judge.mjs', ref: 'dispatch/mines/verified-change/_ref.mjs', stub: 'dispatch/mines/verified-change/seed.mjs' },
   'nanoid-core': { judge: 'judge.mjs', ref: '_external/nanoid', stub: 'dispatch/mines/nanoid-core/stub' },
+  'decompress': { judge: 'judge.cjs', ref: '_external/undici/lib/interceptor/decompress.js', stub: 'dispatch/mines/decompress/stub/decompress.js', flags: ['json', '--drive'] },
+  'response': { judge: 'judge.cjs', ref: '_external/undici/lib/web/fetch/response.js', stub: 'dispatch/mines/response/stub/response.js', flags: ['json', '--drive'] },
 };
 
 function materialize(p, entry) {
@@ -47,8 +49,9 @@ function materialize(p, entry) {
   return { dir: d, tmp: d };
 }
 
-function runJudge(mineDir, judge, cand) {
-  const r = spawnSync(process.execPath, [path.join(mineDir, judge), cand], {
+function runJudge(mineDir, judge, cand, flags) {
+  const extra = Array.isArray(flags) ? flags : [];
+  const r = spawnSync(process.execPath, [path.join(mineDir, judge), cand, ...extra], {
     cwd: ROOT, encoding: 'utf8', timeout: 180000,
   });
   const out = (r.stdout || '') + (r.stderr || '');
@@ -80,8 +83,8 @@ for (const [id, t] of Object.entries(TABLE)) {
   if (!fs.existsSync(path.join(mineDir, t.judge))) { failed.push(id + '（没有 ' + t.judge + '）'); continue; }
   const ra = materialize(t.ref, ENTRY[id]);
   const rb = materialize(t.stub, ENTRY[id]);
-  const a = runJudge(mineDir, t.judge, ra.dir);
-  const b = runJudge(mineDir, t.judge, rb.dir);
+  const a = runJudge(mineDir, t.judge, ra.dir, t.flags);
+  const b = runJudge(mineDir, t.judge, rb.dir, t.flags);
   if (ra.tmp) fs.rmSync(ra.tmp, { recursive: true, force: true });
   if (rb.tmp) fs.rmSync(rb.tmp, { recursive: true, force: true });
   if (!a.v || !b.v || a.v.total <= 0 || b.v.total <= 0) {

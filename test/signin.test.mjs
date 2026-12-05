@@ -276,6 +276,27 @@ await ta('跨天自动重置（昨天问满不影响今天）', async () => {
   assert.equal(st.byProvider.a, 1);
 });
 
+// ── WorkBuddy 的 UI 签到（2026-12-05 打通）──────────────────────────────
+// 这条通道的签到只能由客户端自己发（token 只在主进程，renderer 裸 fetch 恒 401），
+// 所以 provider 必须去点「立即领取」。下面几条钉死的是「判据不许退化」：
+// 判成功只能看 claimDay 变成今天，不能看按钮消失 —— 那张卡是轮播的一屏，翻页也会消失。
+t('claimDay 日序数按北京时间算，20792 = 2026-12-05', async () => {
+  const wb = await import('../signin/providers/workbuddy.mjs');
+  assert.equal(wb.bjDayOrdinal(Date.parse('2026-11-25T04:00:00Z')), 20782, 'UTC 04:00 = BJ 12:00 仍算 11-25');
+  assert.equal(wb.bjDayOrdinal(Date.parse('2026-12-05T04:00:00Z')), 20792, 'UTC 04:00 = BJ 12:00 算 12-05');
+  assert.equal(wb.bjDayOrdinal(Date.parse('2026-12-04T17:00:00Z')), 20792, 'UTC 17:00 = BJ 次日 01:00，必须跨天');
+});
+
+t('源码守卫：UI 签到按 claimDay 判、点真鼠标、不靠按钮消失', async () => {
+  const src = fs.readFileSync(new URL('../signin/providers/workbuddy.mjs', import.meta.url), 'utf8');
+  assert.ok(src.includes("localStorage.getItem('pcfc.lastClaimBjDay')"), '判据必须是 claimDay');
+  assert.ok(src.includes('Input.dispatchMouseEvent'), '必须真鼠标点，DOM .click() 对这颗按钮实测无效');
+  assert.ok(src.includes("type: 'mousePressed'") && src.includes("type: 'mouseReleased'"), '按下与抬起都要发');
+  assert.ok(src.includes('cdpClaimUi'), 'checkin 必须调用 UI 签到');
+  assert.ok(src.includes('claimDay 没变成今天'), '点完没变要明说，不许报成功');
+  assert.ok(src.includes("ATWO_WB_AUTOSTART !== '1'"), '自动拉起客户端必须显式开关，不能默认弹窗');
+});
+
 console.log('');
 console.log((bad ? '✗ ' : '✓ ') + 'signin：' + (n - bad) + '/' + n + ' 通过');
 process.exit(bad ? 1 : 0);

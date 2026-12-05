@@ -29,5 +29,5 @@ node atwo.mjs signin --max-per-day 1   → 签到 · 跳过（今天已问 1 次
 闸门的目的是「少问」，不是「换一种方式天天报红」。
 
 ## 还没做
-- 闸门只管「问几次」，不管「问得对不对」：WorkBuddy / buddy / doubao 三个通道仍然签不了，
+- 闸门只管「问几次」，不管「问得对不对」：buddy / doubao 两个通道仍然签不了（WorkBuddy 已于当晚打通，见 2026-12-05-signin-blocked.md），
   原因各自不同（见 docs/decisions/2026-12-05-signin-blocked.md）。

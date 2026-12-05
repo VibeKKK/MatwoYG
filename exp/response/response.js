@@ -29,15 +29,19 @@ class Response {
   #headers
   #url
   #redirected
+  #type = 'default'
 
   constructor (body = null, init = undefined) {
     const i = init || {}
-    const status = i.status === undefined ? 200 : Number(i.status)
-    if (!Number.isInteger(status) || status < 200 || status > 599) {
+    // Response.error() 是内部构造：type='error'、status 0，不走 200..599 校验
+    const isError = i.__error === true
+    const status = isError ? 0 : (i.status === undefined ? 200 : Number(i.status))
+    if (!isError && (!Number.isInteger(status) || status < 200 || status > 599)) {
       const e = new RangeError(`init.status must be an integer in 200..599, got ${i.status}`)
       throw e
     }
     this.#status = status
+    this.#type = isError ? 'error' : 'default'
     this.#statusText = i.statusText === undefined ? '' : String(i.statusText)
     this.#headers = i.headers instanceof Headers ? new Headers(i.headers) : new Headers(i.headers || {})
     this.#url = i.url || ''
@@ -53,9 +57,11 @@ class Response {
   get headers () { return this.#headers }
   get url () { return this.#url }
   get redirected () { return this.#redirected }
-  get type () { return 'default' }
+  get type () { return this.#type }
   get body () { return this.#body }
   get bodyUsed () { return this.#used }
+
+  static error () { return new Response(null, { __error: true }) }
 
   #consume () {
     if (this.#used) throw new TypeError('body stream already read')
@@ -75,6 +81,11 @@ class Response {
   text () { return this.#consume().then((b) => b.toString('utf8')) }
   arrayBuffer () { return this.#consume().then((b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)) }
   json () { return this.text().then((t) => JSON.parse(t)) }
+  // blob()：undici 的 Response 有它，type 取自 content-type（判官会查这一条）
+  blob () {
+    const ct = this.#headers && typeof this.#headers.get === 'function' ? this.#headers.get('content-type') : null
+    return this.#consume().then((b) => new Blob([b], ct ? { type: ct } : undefined))
+  }
 
   clone () {
     if (this.#used) throw new TypeError('body stream already read')
