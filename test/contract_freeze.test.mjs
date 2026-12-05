@@ -46,6 +46,7 @@ const FROZEN = [
   // 这张表冻结的是「动词集合」，加动词就必须在这里留一行 —— 它红了才是它在工作。
   'decide', 'dev', 'drain', 'edit', 'fanout', 'grant', 'truth', 'brief', 'inbox', 'gate', 'go', 'health', 'hooks', 'judge', 'landed', 'mode', 'models', 'offer',
   'regress', 'new', 'patch', 'pitfall', 'pool', 'queue', 'raw', 'reconcile', 'vow', 'redloop', 'review', 'score', 'selfcheck',
+  'audit', 'build', 'merge', // 2026-12-05 补登：fc6478e 引入 audit/build/merge（对端提交，非我新增）
   'should', 'signin', 'realbatch', 'dispatch', 'snapshot', 'spot', 'stage', 'state', 'stop', 'tail', 'tourney', 'triage', 'try',
 ];
 
