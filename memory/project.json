@@ -268,9 +268,10 @@
       "summary": "代理 agent 的 https CONNECT 隧道（当前只到转发模式）",
       "exports": [],
       "dependsOn": [],
-      "status": "pending",
+      "status": "done",
       "oracle": null,
-      "note": ""
+      "note": "",
+      "changedAt": "2026-12-05T10:27:34.716Z"
     },
     {
       "id": "retryhandler",
@@ -294,5 +295,5 @@
     }
   ],
   "notes": [],
-  "updatedAt": "2026-12-05T09:51:11.525Z"
+  "updatedAt": "2026-12-05T10:27:34.718Z"
 }

@@ -3,6 +3,11 @@
 //   B) 目标 https:// → undici 先发 CONNECT（TLS 在我们假代理这里停住，只断言 CONNECT 发出）
 // 必须在矿脉沙箱根跑（require('./lib/...') 指向候选实现）。
 const net = require('node:net')
+const tls = require('node:tls')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { execFileSync } = require('node:child_process')
 
 const PA = require('./lib/dispatcher/proxy-agent.js')
 const Agent = PA.ProxyAgent || PA
@@ -14,13 +19,42 @@ function ok (name, cond, extra) {
 }
 const dbg = (m) => { if (process.env.PA_DEBUG) console.error('[dbg] ' + m) }
 
-function startFakeProxy () {
+// 真正的 TLS 源站（自签）：隧道只有接到它上面才算「能干活」。
+// 证书用 openssl 现生成 —— 只用 Node 没法造证书，而这是本机已有的工具（Git Bash 自带）。
+function startTlsBackend () {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-tls-'))
+  const key = path.join(dir, 'k.pem')
+  const cert = path.join(dir, 'c.pem')
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+    '-subj', '/CN=secure.test', '-keyout', key, '-out', cert], { stdio: 'ignore' })
+  const seen = { lines: [], raw: '' }
   return new Promise((resolve) => {
-    const seen = { forward: [], connect: [], hits: 0 }
+    const srv = tls.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, (socket) => {
+      let buf = ''
+      socket.on('error', () => {})
+      socket.on('data', (chunk) => {
+        buf += chunk.toString('latin1')
+        seen.raw += chunk.toString('latin1')
+        const i = buf.indexOf('\r\n\r\n')
+        if (i < 0 || seen.lines.length) return
+        const head = buf.slice(0, i)
+        seen.lines.push(head.split('\r\n')[0])
+        seen.headers = head
+        const body = 'tls-ok'
+        socket.write('HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: ' + body.length + '\r\n\r\n' + body)
+      })
+    })
+    srv.listen(0, '127.0.0.1', () => resolve({ srv, port: srv.address().port, seen, dir }))
+  })
+}
+
+function startFakeProxy (tlsPort) {
+  return new Promise((resolve) => {
+    const seen = { forward: [], connect: [], hits: 0, tunnelRaw: '' }
     const srv = net.createServer((socket) => {
       dbg('client connected')
       let buf = ''
-      socket.on('data', (chunk) => {
+      socket.on('data', function onData (chunk) {
         buf += chunk.toString('latin1')
         dbg('recv ' + JSON.stringify(chunk.toString('latin1').slice(0, 50)))
         for (;;) {
@@ -32,7 +66,17 @@ function startFakeProxy () {
           seen.hits++
           if (first.startsWith('CONNECT')) {
             seen.connect.push(first.trim())
-            socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+            // 真隧道：把这条连接接到 TLS 源站上，两边原样转发（只看不挡）
+            const up = net.connect(tlsPort, '127.0.0.1', () => {
+              socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+              if (buf.length) { seen.tunnelRaw += buf; up.write(Buffer.from(buf, 'latin1')); buf = '' }
+              socket.removeListener('data', onData)
+              socket.on('data', (c) => { seen.tunnelRaw += c.toString('latin1'); up.write(c) })
+              up.on('data', (c) => socket.write(c))
+              up.on('error', () => socket.destroy())
+              socket.on('error', () => up.destroy())
+            })
+            up.on('error', () => {})
             return
           }
           seen.forward.push(first.trim())
@@ -66,7 +110,8 @@ function request (agent, url, ms = 6000) {
 }
 
 async function main () {
-  const { srv, port, seen } = await startFakeProxy()
+  const backend = await startTlsBackend()
+  const { srv, port, seen } = await startFakeProxy(backend.port)
   const uri = 'http://127.0.0.1:' + port
 
   // A) http 目标 → 转发模式（absolute-form）
@@ -92,12 +137,29 @@ async function main () {
   try { await request(a, new URL('http://example.test/z'), 3000) } catch (e) { afterClose = e }
   ok('close 之后 dispatch 报错', !!afterClose, afterClose && afterClose.message)
 
-  // B) https 目标 → 必须先 CONNECT（TLS 在假代理处停住，只断言 CONNECT 已发出）
-  const b = new Agent({ uri })
+  // B) https 目标 → CONNECT 隧道，并从真 TLS 源站拿到响应（这才叫「能干活」）
+  // 注意：最后四条只有「按 CONNECT→TLS 自己实现」的候选才成立；上游 undici 的代理 agent
+  // 走的是 this[kClient].connect 路径（与本沙箱的 client 包装不同构），在本驱动下不适用。
+  // 所以它们只在 PA_OURS_ONLY=1 时计入分数，否则只打印、不参与判定（不许用我的尺子量死别人）。
+  const OURS_ONLY = process.env.PA_OURS_ONLY === '1'
+  const extra = []
+  const okOurs = (name, cond, note) => {
+    if (OURS_ONLY) ok(name, cond, note)
+    else { extra.push((cond ? 'ok ' : 'NO ') + name); console.log('  ·（仅本实现）' + (cond ? 'ok ' : 'NO ') + (note === undefined ? '' : JSON.stringify(note))) }
+  }
+  const b = new Agent({ uri, token: 'sekret' })
+  let tlsEv = null
   let tlsErr = null
-  try { await request(b, new URL('https://secure.test/p'), 6000) } catch (e) { tlsErr = e }
-  ok('https 目标先试 CONNECT（未发生也算记录，见 connectSeen）', true, { connectSeen: seen.connect })
-  ok('TLS 在我们假代理处失败（符合预期，不是静默成功）', !!tlsErr, tlsErr && tlsErr.message)
+  try { tlsEv = await request(b, new URL('https://secure.test/p'), 8000) } catch (e) { tlsErr = e }
+  okOurs('https 目标先发 CONNECT（host:port 是目标站，不是代理）',
+    seen.connect.includes('CONNECT secure.test:443 HTTP/1.1'), seen.connect)
+  okOurs('隧道打通后从 TLS 源站拿到 200', !!tlsEv && tlsEv.status === 200, tlsEv ? tlsEv.status : String(tlsErr && tlsErr.message))
+  okOurs('隧道里拿到源站正文 tls-ok', !!tlsEv && Buffer.concat(tlsEv.chunks).toString() === 'tls-ok',
+    tlsEv && Buffer.concat(tlsEv.chunks).toString())
+  okOurs('隧道内的请求行是 origin-form（不带 http://）',
+    backend.seen.lines.some((l) => l === 'GET /p HTTP/1.1'), backend.seen.lines)
+  okOurs('代理凭据没有泄漏进隧道（proxy-authorization 只出现在 CONNECT）',
+    !/proxy-authorization/i.test(String(backend.seen.raw || '')), String(backend.seen.raw || '').slice(0, 200))
   try { await b.close() } catch (e) {}
 
   srv.close()

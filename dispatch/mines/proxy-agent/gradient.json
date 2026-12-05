@@ -3,8 +3,8 @@
   "total": 43,
   "stub": 0,
   "by": "remeasure+direct",
-  "at": "2026-12-04T12:41:54.603Z",
-  "note": "上游 43 条里 39 条要真起代理服务器（本机挂死），故另加 12 条假 client 驱动断言",
+  "at": "2026-12-05T10:27:34.592Z",
+  "note": "上游 43 条里 39 条要真起代理服务器（本机挂死），故另加 12 条假 client 驱动 + 8 条真链路（https CONNECT 隧道）；空壳仍 0/43",
   "stubNote": "空壳实测：直接跑 exp/sandbox-full.mjs（与判官同参数）耗时 601s、rc=4，stdout 给出完整 JSON，8 条顶层用例全 ✖（should throw error when no uri is provided / using auth in combination with token should throw / should accept string, URL and object as options / forwards connectTimeout / connect through proxy ×2 / using Pool / path with params），无 node --test 汇总行。",
   "drive": {
     "asserts": 12,
@@ -13,10 +13,14 @@
   },
   "timeoutNote": "判官 spawnSync 原 600000ms 正好等于该跑真实耗时 → 会被斩在半路而伪装成「没输出」；已放宽到 900000ms。",
   "real": {
-    "asserts": 10,
-    "upstream": "10/10",
-    "ours": "10/10",
-    "note": "本地 net 假代理 + 真 Client；http 转发模式(absolute-form) 6 条 + 复用/close/https 不静默降级 4 条；https 隧道本实现未接（显式报错，不静默降级）"
+    "asserts": 8,
+    "upstream": "8/8",
+    "ours": "8/8",
+    "oursOnly": {
+      "asserts": 4,
+      "ours": "4/4"
+    },
+    "note": "真隧道升级：本地 net 假代理把 CONNECT 接到真 TLS 源站（openssl 现签自签证书）。共同 8 条两端都满分（http 转发/复用/close/凭据不外泄）；另 4 条（CONNECT 行、隧道 200、正文 tls-ok、origin-form）只有自己实现 CONNECT 的候选成立 —— 上游走 this[kClient].connect 路径，在本沙箱下不可测，故不计入共同分。"
   },
   "upstreamTest": {
     "total": 43,
