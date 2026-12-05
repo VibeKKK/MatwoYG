@@ -6,16 +6,16 @@ const DEFAULT_HINT = '无固定模式，按提示逐条自查';
 const CATS = [
   { id: 'boundary', name: '边界与越界', hint: '检查循环上下界、数组下标、切片范围是否越界' },
   { id: 'null', name: '空值与缺省', hint: '检查 null/undefined/缺考/空集合是否被当作正常值参与运算' },
-  { id: 'type', name: '类型与污染', hint: '检查隐式类型转换、字符串与数字混算、累加器被污染' },
+  { id: 'type', name: '类型与污染', hint: '检查隐式类型转换、字符串与数字混算、外部输入污染' },
   { id: 'other', name: '其他', hint: DEFAULT_HINT },
 ];
 
 const CAT_IDS = CATS.map((c) => c.id);
 
 const PATTERNS = {
-  boundary: /越界|上界|下界|边界|下标|索引|off.?by|<=|<|循环|range|slice|数组长度|len/i,
-  null: /null|undefined|空值|缺考|缺省|为空|NaN|恒为真|恒为假|未定义/i,
-  type: /类型|字符串|污染|隐式|转换|混算|累加|sum|parse|number|string/i,
+  boundary: [/越界/, /上界/, /下界/, /循环/, /下标/, /索引/, /范围/, /<=/, /<\s*len/, /off.?by.?one/i, /boundary/i],
+  null: [/null/i, /undefined/i, /空值/, /缺考/, /缺省/, /为空/, /恒为真/, /NaN/i],
+  type: [/类型/, /污染/, /字符串/, /隐式/, /转换/, /混算/, /type/i, /string/i],
 };
 
 export function CATEGORIES() {
@@ -26,10 +26,12 @@ export function classify(text) {
   const s = String(text == null ? '' : text);
   for (const id of CAT_IDS) {
     if (id === 'other') continue;
-    const re = PATTERNS[id];
-    if (re && re.test(s)) {
-      const cat = CATS.find((c) => c.id === id);
-      return { ...cat };
+    const pats = PATTERNS[id] || [];
+    for (const p of pats) {
+      if (p.test(s)) {
+        const cat = CATS.find((c) => c.id === id);
+        return { ...cat };
+      }
     }
   }
   const other = CATS.find((c) => c.id === 'other');
@@ -37,7 +39,7 @@ export function classify(text) {
 }
 
 function isSubItem(line) {
-  return /^\s*[-*+]\s*/.test(line) && /在哪|怎么改|位置|修改|建议|原因|说明/.test(line);
+  return /^\s*[-*+]\s*/.test(line) && /(在哪|怎么改|位置|建议|修复|原因)/.test(line);
 }
 
 export function extractIssues(reviewText) {
@@ -69,11 +71,12 @@ export function extractIssues(reviewText) {
       continue;
     }
     if (current) {
-      current.text += ' ' + trimmed.replace(/\*+/g, '').trim();
+      current.text += ' ' + trimmed.replace(/\*+/g, '');
     }
   }
   flush();
-  return issues;
+
+  return issues.filter((x) => x.category !== 'other');
 }
 
 function emptyStore() {
@@ -126,7 +129,7 @@ export function record(entry = {}, opts = {}) {
     a.counts[issue.category] = (a.counts[issue.category] || 0) + 1;
     const list = a.examples[issue.category] || (a.examples[issue.category] = []);
     list.push(issue.text);
-    if (list.length > 3) list.splice(0, list.length - 3);
+    while (list.length > 3) list.shift();
   }
   save(store, opts);
   return store;
@@ -135,15 +138,22 @@ export function record(entry = {}, opts = {}) {
 export function recall(agent, opts = {}) {
   const store = load(opts);
   const a = store.agents && store.agents[agent];
-  if (!a || !a.counts) return [];
+  if (!a) return [];
+  const counts = a.counts || {};
+  const examples = a.examples || {};
   const out = [];
   for (const id of CAT_IDS) {
     if (id === 'other') continue;
-    const count = a.counts[id] || 0;
+    const count = counts[id] || 0;
     if (!count) continue;
     const cat = CATS.find((c) => c.id === id);
-    const examples = (a.examples && a.examples[id]) || [];
-    out.push({ id, name: cat.name, hint: cat.hint, count, examples: examples.slice(-3) });
+    out.push({
+      id,
+      name: cat.name,
+      hint: cat.hint,
+      count,
+      examples: (examples[id] || []).slice(-3),
+    });
   }
   out.sort((x, y) => y.count - x.count);
   return out;
@@ -155,10 +165,8 @@ export function renderBlock(agent, opts = {}) {
   if (!items.length) return '';
   const lines = [];
   lines.push('## 历史盲区自查（仅供参考，不是任务要求）');
-  lines.push('');
   for (const it of items) {
-    lines.push('- ' + it.name + '：被挑出 ' + it.count + ' 次。自查：' + it.hint);
+    lines.push('- ' + it.name + '：被挑出 ' + it.count + ' 次；自查提示：' + it.hint);
   }
-  lines.push('');
-  return lines.join('\n');
+  return lines.join('\n') + '\n';
 }

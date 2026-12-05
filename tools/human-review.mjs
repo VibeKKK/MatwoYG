@@ -58,7 +58,14 @@ function cmdList(args) {
 function cmdRecord(args) {
   const taskId = args.find((a) => !a.startsWith('-'));
   if (!taskId) { line('要 taskId，例如 record 20261129-164043 --verdict agree --note "..."'); return 2; }
-  const pick = (k) => { const a = args.find((x) => x.startsWith('--' + k + '=')); return a ? a.slice(k.length + 3) : null; };
+  // 两种写法都收：--k=v 与 --k v（用法行写的是后者；旧实现只认前者，照用法抄会得到「--verdict 只能是 agree 或 disagree」）
+  const pick = (k) => {
+    const eq = args.find((x) => x.startsWith('--' + k + '='));
+    if (eq) return eq.slice(k.length + 3);
+    const i = args.indexOf('--' + k);
+    if (i >= 0 && i + 1 < args.length && !args[i + 1].startsWith('--')) return args[i + 1];
+    return null;
+  };
   const verdict = (pick('verdict') || '').toLowerCase();
   const note = pick('note') || '';
   const by = pick('by') || 'human';

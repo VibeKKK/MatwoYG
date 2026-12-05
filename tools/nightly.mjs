@@ -13,6 +13,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// 计划任务启动时带 --scheduled；人手动敲不带。这两个必须长得不一样，否则
+// 「昨晚自动跑了」和「我三天前手跑过一次」在 status 上是同一个样子（2026-12-04 踩过）。
+const SCHEDULED = process.argv.includes('--scheduled');
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const DIR = path.join(ROOT, '.atw', 'nightly');
@@ -42,6 +46,7 @@ const rec = {
   fail: nums ? Math.max(0, Number(nums[2]) - Number(nums[1])) : null,
   fails: fails.slice(0, 30),
   timedOut: !!r.error,
+  trigger: SCHEDULED ? 'scheduled' : 'manual',
 };
 
 fs.mkdirSync(DIR, { recursive: true });
@@ -56,5 +61,6 @@ for (const f of all.slice(0, Math.max(0, all.length - KEEP))) {
 
 console.log((rec.pass == null ? '（没读到通过数）' : rec.pass + ' 通过 / ' + rec.total + ' 个')
   + ' · ' + (ms / 1000).toFixed(0) + 's'
-  + (rec.fails.length ? ' · 失败 ' + rec.fails.length + ' 个：' + rec.fails.slice(0, 5).join(', ') : ''));
+  + (rec.fails.length ? ' · 失败 ' + rec.fails.length + ' 个：' + rec.fails.slice(0, 5).join(', ') : '')
+  + ' · ' + (SCHEDULED ? '自动' : '手动'));
 process.exit(r.status === 0 ? 0 : 1);

@@ -2,80 +2,46 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // ---------------------------------------------------------------------------
-// 内部工具
+// 解析：从源码里抓出 export function / export const / export class 的签名
 // ---------------------------------------------------------------------------
 
-function isPlainObject(v) {
-  return v !== null && typeof v === 'object' && !Array.isArray(v);
-}
-
-// 从源码里粗略抽取 export 声明：export function / export const / export let /
-// export class / export { a, b } / export default。只做形状级解析，不做完整 AST。
-function extractExports(src) {
-  const out = [];
-  if (typeof src !== 'string') return out;
-  const text = src;
-
-  // export function name(a, b) / export async function name(...)
-  const fnRe = /export\s+(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(([^)]*)\)/g;
-  let m;
-  while ((m = fnRe.exec(text))) {
-    out.push({ name: m[1], params: splitParams(m[2]) });
-  }
-
-  // export const name = (a, b) => ... / export const name = function(a,b) / export const name = async (a,b) =>
-  const constFnRe = /export\s+(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\s*\*?\s*[A-Za-z_$]*\s*)?\(([^)]*)\)\s*(?:=>|\{)/g;
-  while ((m = constFnRe.exec(text))) {
-    out.push({ name: m[1], params: splitParams(m[2]) });
-  }
-
-  // export const name = singleArg => ...  (单参数无括号)
-  const arrowSingleRe = /export\s+(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?([A-Za-z_$][\w$]*)\s*=>/g;
-  while ((m = arrowSingleRe.exec(text))) {
-    out.push({ name: m[1], params: [m[2]] });
-  }
-
-  // export class Name
-  const classRe = /export\s+class\s+([A-Za-z_$][\w$]*)/g;
-  while ((m = classRe.exec(text))) {
-    out.push({ name: m[1], params: [] });
-  }
-
-  // export { a, b as c }
-  const namedRe = /export\s*\{([^}]*)\}/g;
-  while ((m = namedRe.exec(text))) {
-    const body = m[1];
-    for (const part of body.split(',')) {
-      const p = part.trim();
-      if (!p) continue;
-      const asMatch = /\bas\s+([A-Za-z_$][\w$]*)$/.exec(p);
-      const name = asMatch ? asMatch[1] : p.split(/\s+/)[0];
-      if (name && /^[A-Za-z_$][\w$]*$/.test(name)) {
-        out.push({ name, params: [] });
-      }
+function stripCommentsAndStrings(src) {
+  // 粗略但够用：去掉行注释、块注释、字符串字面量，避免误匹配
+  let out = '';
+  let i = 0;
+  const n = src.length;
+  while (i < n) {
+    const c = src[i];
+    const c2 = src[i + 1];
+    if (c === '/' && c2 === '/') {
+      while (i < n && src[i] !== '\n') i++;
+      continue;
     }
+    if (c === '/' && c2 === '*') {
+      i += 2;
+      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) i++;
+      i += 2;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') {
+      const q = c;
+      i++;
+      while (i < n) {
+        if (src[i] === '\\') { i += 2; continue; }
+        if (src[i] === q) { i++; break; }
+        i++;
+      }
+      out += ' ';
+      continue;
+    }
+    out += c;
+    i++;
   }
-
-  // export default function name(...) / export default function(...)
-  const defFnRe = /export\s+default\s+(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)?\s*\(([^)]*)\)/g;
-  while ((m = defFnRe.exec(text))) {
-    out.push({ name: m[1] || 'default', params: splitParams(m[2]) });
-  }
-
-  // 去重（同名保留第一次出现）
-  const seen = new Set();
-  const dedup = [];
-  for (const e of out) {
-    if (seen.has(e.name)) continue;
-    seen.add(e.name);
-    dedup.push(e);
-  }
-  return dedup;
+  return out;
 }
 
-function splitParams(raw) {
-  if (typeof raw !== 'string') return [];
-  const s = raw.trim();
+function splitParams(paramStr) {
+  const s = String(paramStr || '').trim();
   if (!s) return [];
   const parts = [];
   let depth = 0;
@@ -99,98 +65,128 @@ function splitParams(raw) {
     if (eq >= 0) t = t.slice(0, eq).trim();
     // 去掉 rest
     if (t.startsWith('...')) t = t.slice(3).trim();
-    // 解构参数：{a, b} / [a, b] 保留原样
+    // 去掉类型注解（TS 风格）
+    const colon = t.indexOf(':');
+    if (colon >= 0) t = t.slice(0, colon).trim();
     return t;
-  }).filter((p) => p.length > 0);
+  }).filter(Boolean);
 }
 
-// 判断源码是否像 markdown 冒充 .mjs
-function looksLikeMarkdown(src) {
-  if (typeof src !== 'string') return false;
-  const lines = src.split(/\r?\n/);
-  let mdHits = 0;
-  let codeHits = 0;
-  for (const line of lines) {
-    const t = line.trim();
-    if (!t) continue;
-    if (/^#{1,6}\s/.test(t)) mdHits++;
-    else if (/^```/.test(t)) mdHits++;
-    else if (/^[-*+]\s/.test(t)) mdHits++;
-    else if (/^\d+\.\s/.test(t)) mdHits++;
-    if (/\b(export|import|function|const|let|var|class|return)\b/.test(t)) codeHits++;
-  }
-  return mdHits > 0 && codeHits === 0;
-}
+export function parseExports(source) {
+  const list = [];
+  if (typeof source !== 'string') return { list };
+  const clean = stripCommentsAndStrings(source);
 
-// ---------------------------------------------------------------------------
-// validateSpec —— 校验契约对象本身的形状
-// ---------------------------------------------------------------------------
-export function validateSpec(spec) {
-  const notes = [];
-  const errors = [];
-
-  if (spec === null || spec === undefined) {
-    errors.push('契约必须是对象，实际是 ' + String(spec));
-    return { ok: false, notes, errors };
-  }
-  if (!isPlainObject(spec)) {
-    errors.push('契约必须是对象，实际是 ' + (Array.isArray(spec) ? 'array' : typeof spec));
-    return { ok: false, notes, errors };
-  }
-  if (!('exports' in spec)) {
-    errors.push('契约没写 exports 字段');
-    return { ok: false, notes, errors };
-  }
-  if (!Array.isArray(spec.exports)) {
-    errors.push('exports 必须是数组，实际是 ' + typeof spec.exports);
-    return { ok: false, notes, errors };
-  }
-  if (spec.exports.length === 0) {
-    errors.push('exports 是空数组，等于没给契约');
-    return { ok: false, notes, errors };
+  // export function name(params)
+  const fnRe = /export\s+(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(([^)]*)\)/g;
+  let m;
+  while ((m = fnRe.exec(clean))) {
+    list.push({ name: m[1], params: splitParams(m[2]), kind: 'function' });
   }
 
-  for (let i = 0; i < spec.exports.length; i++) {
-    const e = spec.exports[i];
-    const where = 'exports[' + i + ']';
-    if (!isPlainObject(e)) {
-      errors.push(where + ' 必须是对象');
-      continue;
+  // export const name = (params) => ...  /  export const name = function(params)
+  const constArrowRe = /export\s+const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\s*\*?\s*[A-Za-z_$]*\s*)?\(([^)]*)\)\s*(?:=>|\{)/g;
+  while ((m = constArrowRe.exec(clean))) {
+    if (!list.some((e) => e.name === m[1])) {
+      list.push({ name: m[1], params: splitParams(m[2]), kind: 'const' });
     }
-    if (typeof e.name !== 'string' || !e.name) {
-      errors.push(where + '.name 必须是字符串');
-      continue;
+  }
+
+  // export const name = singleArg => ...
+  const constSingleRe = /export\s+const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?([A-Za-z_$][\w$]*)\s*=>/g;
+  while ((m = constSingleRe.exec(clean))) {
+    if (!list.some((e) => e.name === m[1])) {
+      list.push({ name: m[1], params: [m[2]], kind: 'const' });
     }
-    if ('params' in e && e.params !== undefined) {
-      if (!Array.isArray(e.params)) {
-        errors.push(where + '.params 必须是数组');
-        continue;
+  }
+
+  // export class Name
+  const classRe = /export\s+class\s+([A-Za-z_$][\w$]*)/g;
+  while ((m = classRe.exec(clean))) {
+    if (!list.some((e) => e.name === m[1])) {
+      list.push({ name: m[1], params: [], kind: 'class' });
+    }
+  }
+
+  // export { a, b as c }
+  const namedRe = /export\s*\{([^}]*)\}/g;
+  while ((m = namedRe.exec(clean))) {
+    const inner = m[1];
+    for (const piece of inner.split(',')) {
+      const t = piece.trim();
+      if (!t) continue;
+      const asMatch = /\bas\s+([A-Za-z_$][\w$]*)$/.exec(t);
+      const name = asMatch ? asMatch[1] : t.split(/\s+/)[0];
+      if (name && !list.some((e) => e.name === name)) {
+        list.push({ name, params: null, kind: 'named' });
       }
-      for (let j = 0; j < e.params.length; j++) {
-        if (typeof e.params[j] !== 'string') {
-          errors.push(where + '.params[' + j + '] 必须是字符串');
-        }
-      }
-    } else {
-      notes.push(where + ' (' + e.name + ') 未给 params，签名未校验');
     }
   }
 
-  return { ok: errors.length === 0, notes, errors };
-}
-
-// ---------------------------------------------------------------------------
-// parseExports —— 从源码文本解析导出
-// ---------------------------------------------------------------------------
-export function parseExports(src) {
-  const list = extractExports(src);
   return { list };
 }
 
 // ---------------------------------------------------------------------------
-// checkApiSpecSource —— 对源码文本 + 契约做校验
+// 契约校验
 // ---------------------------------------------------------------------------
-export function checkApiSpecSource(src, spec, label) {
+
+export function validateSpec(spec) {
+  const notes = [];
+  if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) {
+    notes.push('契约必须是对象');
+    return { ok: false, notes };
+  }
+  if (!('exports' in spec)) {
+    notes.push('契约没写 exports 字段');
+    return { ok: false, notes };
+  }
+  if (!Array.isArray(spec.exports)) {
+    notes.push('exports 必须是数组');
+    return { ok: false, notes };
+  }
+  if (spec.exports.length === 0) {
+    notes.push('exports 是空数组，等于没给契约');
+    return { ok: false, notes };
+  }
+  let ok = true;
+  spec.exports.forEach((e, i) => {
+    if (e === null || typeof e !== 'object' || Array.isArray(e)) {
+      notes.push(`exports[${i}] 必须是对象`);
+      ok = false;
+      return;
+    }
+    if (typeof e.name !== 'string' || !e.name) {
+      notes.push(`exports[${i}].name 必须是非空字符串`);
+      ok = false;
+    }
+    if ('params' in e && e.params !== undefined) {
+      if (!Array.isArray(e.params)) {
+        notes.push(`exports[${i}].params 必须是数组`);
+        ok = false;
+      } else {
+        e.params.forEach((p, j) => {
+          if (typeof p !== 'string') {
+            notes.push(`exports[${i}].params[${j}] 必须是字符串`);
+            ok = false;
+          }
+        });
+      }
+    } else {
+      notes.push(`exports[${i}] 未给 params，签名未校验`);
+    }
+  });
+  return { ok, notes };
+}
+
+function readSource(filePath) {
+  try {
+    return { ok: true, source: fs.readFileSync(filePath, 'utf8') };
+  } catch (e) {
+    return { ok: false, error: e };
+  }
+}
+
+export function checkApiSpecSource(source, spec, label) {
   const notes = [];
   const arity = [];
   const missing = [];
@@ -198,139 +194,108 @@ export function checkApiSpecSource(src, spec, label) {
 
   const v = validateSpec(spec);
   if (!v.ok) {
-    for (const e of v.errors) notes.push(e);
-    for (const n of v.notes) notes.push(n);
-    return { ok: false, notes, arity, missing, extra, label };
+    return { ok: false, notes: v.notes, arity, missing, extra, label };
   }
-  for (const n of v.notes) notes.push(n);
+  notes.push(...v.notes);
 
-  if (typeof src !== 'string') {
-    notes.push('源码不是字符串，无法解析');
-    return { ok: false, notes, arity, missing, extra, label };
-  }
-
-  if (looksLikeMarkdown(src)) {
-    notes.push('源码看起来是 markdown 文档，不是 .mjs 代码');
-    return { ok: false, notes, arity, missing, extra, label };
-  }
-
-  const parsed = extractExports(src);
-  const byName = new Map();
-  for (const e of parsed) byName.set(e.name, e);
+  const parsed = parseExports(source);
+  const actual = new Map();
+  for (const e of parsed.list) actual.set(e.name, e);
 
   for (const want of spec.exports) {
-    const got = byName.get(want.name);
+    const got = actual.get(want.name);
     if (!got) {
       missing.push(want.name);
       continue;
     }
-    if (!Array.isArray(want.params)) continue; // 未给 params，跳过签名校验
+    if (!Array.isArray(want.params)) continue;
+    const gotParams = Array.isArray(got.params) ? got.params : [];
     const wantParams = want.params;
-    const gotParams = got.params || [];
-    if (wantParams.length !== gotParams.length) {
+    if (gotParams.length !== wantParams.length) {
       arity.push({
         name: want.name,
-        expected: wantParams.slice(),
-        actual: gotParams.slice(),
-        firstDiff: firstDiffIndex(wantParams, gotParams),
-        reason: 'arity',
+        expected: wantParams,
+        actual: gotParams,
+        firstDiff: 0,
+        reason: '参数个数不一致',
       });
       continue;
     }
-    const diff = firstDiffIndex(wantParams, gotParams);
-    if (diff >= 0) {
+    let firstDiff = -1;
+    for (let i = 0; i < wantParams.length; i++) {
+      if (wantParams[i] !== gotParams[i]) { firstDiff = i; break; }
+    }
+    if (firstDiff >= 0) {
       arity.push({
         name: want.name,
-        expected: wantParams.slice(),
-        actual: gotParams.slice(),
-        firstDiff: diff,
-        reason: 'name',
+        expected: wantParams,
+        actual: gotParams,
+        firstDiff,
+        reason: `第 ${firstDiff + 1} 个参数名不一致`,
       });
     }
-  }
-
-  // 契约里没列、源码里有的导出，记为 extra（不判失败，只留痕）
-  const wanted = new Set(spec.exports.map((e) => e.name));
-  for (const e of parsed) {
-    if (!wanted.has(e.name)) extra.push(e.name);
   }
 
   const ok = missing.length === 0 && arity.length === 0;
   return { ok, notes, arity, missing, extra, label };
 }
 
-function firstDiffIndex(a, b) {
-  const n = Math.min(a.length, b.length);
-  for (let i = 0; i < n; i++) {
-    if (a[i] !== b[i]) return i;
-  }
-  if (a.length !== b.length) return n;
-  return -1;
-}
-
-// ---------------------------------------------------------------------------
-// checkApiSpec —— 读文件 + 校验
-// ---------------------------------------------------------------------------
 export function checkApiSpec(filePath, spec) {
-  const notes = [];
-  const arity = [];
-  const missing = [];
-  const extra = [];
   const label = filePath;
-
-  let src;
-  try {
-    src = fs.readFileSync(filePath, 'utf8');
-  } catch (e) {
-    notes.push('文件不存在或读不到：' + filePath);
-    return { ok: false, notes, arity, missing, extra, label };
+  const r = readSource(filePath);
+  if (!r.ok) {
+    return {
+      ok: false,
+      notes: [`文件不存在或不可读：${filePath}`],
+      arity: [],
+      missing: [],
+      extra: [],
+      label,
+    };
   }
-
-  const r = checkApiSpecSource(src, spec, label);
-  return r;
+  return checkApiSpecSource(r.source, spec, label);
 }
 
 // ---------------------------------------------------------------------------
-// formatApiSpec —— 把结果格式化成一行可读文本
+// 格式化
 // ---------------------------------------------------------------------------
+
 export function formatApiSpec(result) {
-  if (!result || typeof result !== 'object') {
-    return '（无结果）';
-  }
+  if (!result || typeof result !== 'object') return '（无结果）';
   const parts = [];
   if (result.ok) {
-    parts.push('OK');
+    parts.push('契约通过');
   } else {
-    parts.push('FAIL');
-  }
-  if (result.label) parts.push(String(result.label));
-  if (Array.isArray(result.missing) && result.missing.length) {
-    parts.push('missing=' + result.missing.join(','));
-  }
-  if (Array.isArray(result.arity) && result.arity.length) {
-    const desc = result.arity.map((a) => {
-      const exp = (a.expected || []).join(',');
-      const act = (a.actual || []).join(',');
-      const fd = a.firstDiff;
-      return a.name + ' 期望(' + exp + ') 实际(' + act + ')' + (fd >= 0 ? ' 首个差异@' + fd : '');
-    });
-    parts.push('arity=[' + desc.join('; ') + ']');
-  }
-  if (Array.isArray(result.extra) && result.extra.length) {
-    parts.push('extra=' + result.extra.join(','));
+    parts.push('契约失败');
   }
   if (Array.isArray(result.notes) && result.notes.length) {
-    parts.push('notes=' + result.notes.join(' | '));
+    parts.push(result.notes.join('；'));
+  }
+  if (Array.isArray(result.missing) && result.missing.length) {
+    parts.push('缺导出：' + result.missing.join(', '));
+  }
+  if (Array.isArray(result.arity) && result.arity.length) {
+    const items = result.arity.map((a) => {
+      const exp = (a.expected || []).join(',');
+      const act = (a.actual || []).join(',');
+      return `${a.name}(${exp}) vs (${act})${a.reason ? ' ' + a.reason : ''}`;
+    });
+    parts.push('签名不符：' + items.join(' | '));
   }
   return parts.join('  ');
 }
 
 // ---------------------------------------------------------------------------
-// emitSpecSource —— 从源码生成契约草稿
+// 生成契约草稿
 // ---------------------------------------------------------------------------
-export function emitSpecSource(src) {
-  const parsed = extractExports(src);
-  const exports = parsed.map((e) => ({ name: e.name, params: e.params.slice() }));
+
+export function emitSpecSource(source) {
+  const parsed = parseExports(source);
+  const exports = parsed.list.map((e) => {
+    const item = { name: e.name };
+    if (Array.isArray(e.params)) item.params = e.params;
+    return item;
+  });
   const spec = { exports };
   return {
     draft: true,
@@ -339,23 +304,18 @@ export function emitSpecSource(src) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// emitSpecFile —— 从源码文件生成契约草稿并写盘
-// ---------------------------------------------------------------------------
-export function emitSpecFile(filePath, outPath) {
-  let src;
-  try {
-    src = fs.readFileSync(filePath, 'utf8');
-  } catch (e) {
-    return { draft: true, ok: false, error: '文件不存在或读不到：' + filePath };
+export function emitSpecFile(sourcePath, outPath) {
+  const r = readSource(sourcePath);
+  if (!r.ok) {
+    return { ok: false, notes: [`文件不存在或不可读：${sourcePath}`] };
   }
-  const r = emitSpecSource(src);
+  const emitted = emitSpecSource(r.source);
   if (outPath) {
     try {
-      fs.writeFileSync(outPath, r.source, 'utf8');
+      fs.writeFileSync(outPath, emitted.source, 'utf8');
     } catch (e) {
-      return { draft: true, ok: false, error: '写入失败：' + outPath, spec: r.spec };
+      return { ok: false, notes: [`写入失败：${e.message}`], spec: emitted.spec };
     }
   }
-  return { draft: true, ok: true, spec: r.spec, source: r.source, outPath: outPath || null };
+  return { ok: true, spec: emitted.spec, source: emitted.source, draft: true };
 }

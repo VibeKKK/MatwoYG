@@ -184,5 +184,16 @@ await it('源码守卫：合并必须排在 apply 之前，且 lane 真的传进
   assert.ok(/\blane,/.test(src), '派活没把 lane 传下去（授权守卫会一律按 codebuddy 判）');
 });
 
+await it('子提示词必须带上「父进程已核过授权」这一段（否则子会话按仓库规矩退回、一路 no-change）', async () => {
+  const { buildWritePrompt } = await import('../lib/writeback.mjs');
+  const withGrant = buildWritePrompt('做个活', 1, 1, '在授权内（codebuddy · 最多 4 路 · 今日 $5.35/$10）');
+  assert.match(withGrant, /这次派活的授权/);
+  assert.match(withGrant, /你现在就是 mg patch 的那一层/);
+  assert.match(withGrant, /在授权内/);
+  // 不给授权原话时不许凭空编一段「已授权」
+  const without = buildWritePrompt('做个活', 1, 1);
+  assert.doesNotMatch(without, /这次派活的授权/);
+});
+
 console.log('\n' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);

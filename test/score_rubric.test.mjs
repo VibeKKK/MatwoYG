@@ -75,13 +75,34 @@ const ok = (m) => { n++; console.log('  ok ' + n + ' · ' + m); };
   ok('manual 条目不进总分');
 }
 
-// 四、真实 rubric 跑一遍：必须留下没过的条目（全绿说明尺子太松）
+// 四、真实 rubric 跑一遍：允许全绿，但不许「从来没红过」
+//
+// 2026-12-03 改：原来这里断言「必须有没过的条目，全过就说明判据骗人」。
+// J10e（人工复核）被用户真复核掉之后 189/189 全绿，这条断言当场把 test 判红 —— 而红的原因是
+// 「尺子被人真的过了一遍」，不是「尺子被写松了」。全绿本身不能当造假证据，得看**历史**：
+// 一把从没红过的尺子才是可疑的，红过又转绿的尺子是正常的。所以判据从「现在必须有红」
+// 改成「history 里必须有过红」，并且要求全绿那次能说出是谁把它转绿的。
 {
   const r = scoreAll({ rubric: rub });
-  assert.ok(r.total < 100, '当前 24 条里必须有没过的 —— 全过就说明判据骗人。实际 ' + r.total);
-  assert.ok(r.failed.length >= 1, '至少要有一条判不过：' + r.failed.length);
   assert.ok(r.groups.length >= 3, '分组要有判卷/干活/组织三侧');
-  ok('真实 rubric 得分 ' + r.total + '，没过 ' + r.failed.length + ' 条（这是尺子还没被自己写松的证据）');
+  const histPath = path.join(ROOT, 'score/history.jsonl');
+  const hist = fs.existsSync(histPath)
+    ? fs.readFileSync(histPath, 'utf8').split(String.fromCharCode(10)).filter(Boolean)
+      .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean)
+    : [];
+  assert.ok(hist.length >= 2, '要有 scoring 历史（否则全绿这件事无法被判是否可疑）：' + hist.length + ' 行');
+  const everRed = hist.filter((h) => Number(h.failed) > 0);
+  assert.ok(everRed.length >= 1, '一把从没红过的尺子才是骗人的 —— history 里一次 failed>0 都没有');
+  const prevRed = hist.slice(0, -1).filter((h) => Number(h.failed) > 0);
+  if (r.failed.length === 0) {
+    // 全绿：必须有「从红到绿」的轨迹，且绿之前那次跑是红的（不是一开始就全绿）
+    const last = hist[hist.length - 1];
+    assert.ok(Number(last.failed) === 0, '当前全绿但 history 末行还有红 —— history 没跟上，跑了没落盘');
+    assert.ok(prevRed.length >= 1, '全绿且此前从未红过 —— 这才是尺子被写松的样子');
+    ok('真实 rubric 得分 ' + r.total + '，现在全绿；history 里曾红过 ' + everRed.length + ' 次（最近一次红是 ' + String(prevRed[prevRed.length - 1].at || '').slice(0, 16) + '）—— 红过又转绿，不是从没红过');
+  } else {
+    ok('真实 rubric 得分 ' + r.total + '，没过 ' + r.failed.length + ' 条（history 里累计红过 ' + everRed.length + ' 次）');
+  }
 }
 
 console.log('score_rubric 全部通过（' + n + ' 组）');

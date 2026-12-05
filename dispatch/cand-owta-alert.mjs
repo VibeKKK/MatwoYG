@@ -7,35 +7,30 @@ const DEDUP_MS = DEDUP_WINDOW_MS / 1000;
 
 const lastSent = new Map();
 
-function keyOf(title, body) {
-  return String(title) + '\u0000' + String(body);
+function hashKey(title, message) {
+  return String(title) + '\u0000' + String(message);
 }
 
 function ensureDir(dir) {
   try {
     fs.mkdirSync(dir, { recursive: true });
   } catch {
-    /* 目录建不出来也不许抛 */
+    /* ignore */
   }
 }
 
-function appendLog(cwd, level, title, body) {
+function appendLog(cwd, level, title, message) {
   const dir = path.join(cwd, 'memory');
   ensureDir(dir);
   const file = path.join(dir, 'alerts.log');
-  const line = '[' + level + '] ' + new Date().toISOString() + ' ' + String(title) + ' :: ' + String(body) + '\n';
-  try {
-    fs.appendFileSync(file, line, 'utf8');
-    return true;
-  } catch {
-    return false;
-  }
+  const line = '[' + level + '] ' + new Date().toISOString() + ' ' + String(title) + ' - ' + String(message) + '\n';
+  fs.appendFileSync(file, line, 'utf8');
 }
 
-function tryNotify(title, body) {
+function tryDesktopNotify(title, message) {
   return new Promise((resolve) => {
     try {
-      const script = 'display notification ' + JSON.stringify(String(body)) + ' with title ' + JSON.stringify(String(title));
+      const script = 'display notification ' + JSON.stringify(String(message)) + ' with title ' + JSON.stringify(String(title));
       execFile('osascript', ['-e', script], { timeout: 3000 }, () => resolve());
     } catch {
       resolve();
@@ -43,26 +38,32 @@ function tryNotify(title, body) {
   });
 }
 
-export function sendAlert(title, body, opts) {
-  const options = opts || {};
-  const cwd = options.cwd || process.cwd();
-  const quiet = options.quiet === true;
-  const now = typeof options.now === 'number' ? options.now : Date.now();
-  const level = options.level || 'info';
+export function sendAlert(title, message, options) {
+  const opts = options || {};
+  const cwd = opts.cwd || process.cwd();
+  const quiet = opts.quiet === true;
+  const now = typeof opts.now === 'number' ? opts.now : Date.now();
+  const level = opts.level || 'info';
 
-  const key = keyOf(title, body);
+  const key = hashKey(title, message);
   const prev = lastSent.get(key);
-  if (typeof prev === 'number' && now - prev < DEDUP_WINDOW_MS) {
+  if (prev !== undefined && now - prev < DEDUP_WINDOW_MS) {
     return { logged: false, sent: false, deduped: true };
   }
   lastSent.set(key, now);
 
-  const logged = appendLog(cwd, level, title, body);
+  let logged = false;
+  try {
+    appendLog(cwd, level, title, message);
+    logged = true;
+  } catch {
+    logged = false;
+  }
 
   let sent = false;
   if (!quiet) {
     try {
-      tryNotify(title, body);
+      tryDesktopNotify(title, message);
       sent = true;
     } catch {
       sent = false;
@@ -72,8 +73,9 @@ export function sendAlert(title, body, opts) {
   return { logged, sent, deduped: false };
 }
 
-export function alertStop(reason, detail, opts) {
-  const options = opts || {};
-  const body = String(reason) + '：' + String(detail);
-  return sendAlert('无人值守已停止', body, Object.assign({}, options, { level: 'warn' }));
+export function alertStop(reason, detail, options) {
+  const opts = options || {};
+  const title = '无人值守已停止';
+  const message = String(reason) + (detail ? '：' + String(detail) : '');
+  return sendAlert(title, message, Object.assign({}, opts, { level: 'warn' }));
 }

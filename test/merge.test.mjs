@@ -105,5 +105,16 @@ await it('真 git 仓库里：合出来的补丁 git apply --check 必须过', (
   assert.equal(rd('b.mjs'), 'p\nrr\n');
 });
 
+await it('两片都新建同一个文件：理由说人话（不是「第 0-0 行」），kind 标成 both-new', () => {
+  const newFile = (body) => ['diff --git a/lib/new.mjs b/lib/new.mjs', 'new file mode 100644', 'index 0000000..1234567', '--- /dev/null', '+++ b/lib/new.mjs', '@@ -0,0 +1,1 @@', '+' + body].join('\n');
+  const plan = planMerge([{ id: 'part-1', text: newFile('export const a = 1;') }, { id: 'part-2', text: newFile('export var a = 1') }]);
+  assert.equal(plan.ok, false);
+  assert.equal(plan.conflicts.length, 1);
+  assert.equal(plan.conflicts[0].kind, 'both-new');
+  assert.match(plan.conflicts[0].why, /都新建了同一个文件/);
+  assert.match(plan.conflicts[0].why, /选一份/);
+  assert.doesNotMatch(plan.conflicts[0].why, /第 0-0 行/);
+});
+
 console.log(pass + ' 通过 / ' + fail + ' 失败');
 if (fail) process.exitCode = 1;

@@ -1,6 +1,6 @@
 {
   "contract": "atwo-grants/1",
-  "version": 6,
+  "version": 15,
   "owner": "YG",
   "defaults": {
     "partsMax": 8,
@@ -42,9 +42,28 @@
   },
   "grants": {
     "codebuddy": {
-      "partsMax": 1,
+      "partsMax": 4,
       "allowWrite": true,
-      "until": "2026-12-01"
+      "until": "2026-12-05",
+      "costUsdPerDay": 10
+    },
+    "trae": {
+      "partsMax": 3
+    },
+    "qoder": {
+      "partsMax": 4,
+      "allowWrite": true,
+      "until": "2026-12-05"
+    },
+    "deepseek": {
+      "partsMax": 4,
+      "allowWrite": true,
+      "until": "2026-12-05"
+    },
+    "ollama": {
+      "partsMax": 4,
+      "allowWrite": true,
+      "until": "2026-12-05"
     }
   },
   "laneNotes": {

@@ -102,7 +102,7 @@ await it('走完整命令行后半段：--merge 合上了就只打合并那一�
   const p2 = mkPatch(dir, 'lib/b.mjs', 'beta', 'BETA', 'c2.patch');
   const out = [];
   const origLog = console.log;
-  const EXIT = { ok: 0, usage: 2, channel: 5 };
+  const EXIT = { ok: 0, usage: 2, channel: 5, accept: 4 };
   const ctx = {
     EXIT, HERE: dir, RESULT: {}, die: (m, c) => { out.push('DIE:' + m); return c; },
     // 派活换掉（不花钱），后半段全是真的
@@ -134,7 +134,7 @@ await it('撞车时命令行拦住 --apply：一份都不打，工作区原样',
   const p2 = mkPatch(dir, 'lib/a.mjs', 'three', 'THREE', 'd2.patch');
   const out = [];
   const origLog = console.log;
-  const EXIT = { ok: 0, usage: 2, channel: 5 };
+  const EXIT = { ok: 0, usage: 2, channel: 5, accept: 4 };
   const ctx = {
     EXIT, HERE: dir, RESULT: {}, die: (m, c) => { out.push('DIE:' + m); return c; },
     runPatch: async () => ({ ok: true, task: 'x', parts: [{ index: 1, ok: true, patchPath: p1 }, { index: 2, ok: true, patchPath: p2 }], patchPaths: [p1, p2], testCmd: null, elapsedMs: 1 }),
@@ -144,6 +144,7 @@ await it('撞车时命令行拦住 --apply：一份都不打，工作区原样',
   try { code = await makePatchVerb(ctx)(['做个活', '--parts', '2', '--merge', '--apply']); }
   finally { console.log = origLog; }
   const text = out.join('\n');
+  assert.equal(code, EXIT.accept, '撞车必须 exit 4（否则脚本只看退出码会当成合好了）：' + code);
   assert.ok(text.includes('这次不合'), '要说清为什么没合：' + text);
   assert.equal(ctx.RESULT.data.merge.ok, false);
   assert.equal(ctx.RESULT.data.apply, null, '撞车就不许打');

@@ -24,6 +24,6 @@
   "upstreamTest": "test/dispatcher_drive.test.mjs",
   "measuredAt": "2026-12-05",
   "note": "16 条 = 上游自带 2 组 + 深度驱动 14（中间件顺序 / origin 透传 / kOriginless / 缺 origin 自动补 / cache 必须排在 redirect 之后 fail-fast / 基类三方法 throw 含子类）。本轮同时补齐了实现：exp/dispatcher/dispatcher.cjs 从零写（79 行上游契约的全部语义），此前 exp/dispatcher/ 只有 stub。stub 那 2 分来自上游自带测试里的两个负例（compose 抛错路径）。",
-  "at": "2026-12-05T07:38:04.904Z",
+  "at": "2026-12-05T07:53:36.337Z",
   "by": "remeasure"
 }
