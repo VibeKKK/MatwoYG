@@ -79,6 +79,7 @@ import { detectEnvironment, quickSelfCheck } from './lib/bootstrap.mjs';
 import { probeReviewers, formatProbes } from './lib/reviewer-probe.mjs';
 import { shouldDelegate, formatShould } from './lib/should.mjs';
 import { runRedloop as RED_LOOP, formatRedloop as RED_FORMAT } from './lib/redloop.mjs';
+import { fileHistory, formatHistory } from './lib/file-history.mjs';
 import { runGate, formatGate, formatGateBrief, acceptTargets } from './lib/gate.mjs';
 import { judgeOutcome, formatOutcome, exitForOutcome, judgeStall, pruneLanes, snapshotSince } from './lib/outcome.mjs';
 import { checkCircuit, recordCircuit } from './lib/circuit.mjs';
@@ -2061,6 +2062,27 @@ async function cmdHooks(args) {
   return EXIT.usage;
 }
 
+// mg history <文件>：这个文件被改过几次、谁改的、改完多久又被改。
+// 数据只来自 git，不 join 任何账本 —— 见 lib/file-history.mjs 顶部说明。
+function cmdHistory(args) {
+  const adv = [];
+  let path = null;
+  for (const a of args) {
+    if (a === '--json') adv.push(a);
+    else if (a === '--help' || a === '-h') { console.log('用法：mg history <文件> [--json]\n\n看这个文件被改过几次、经手几人、返工率多高。\n返工率 = 改完 24 小时内又被改的比例 —— 越高说明这地方越不好改。'); return EXIT.ok; }
+    else if (path === null) path = a;
+    else { console.error('只认一个路径：' + a); return EXIT.usage; }
+  }
+  if (!path) { console.error('用法：mg history <文件>'); return EXIT.usage; }
+  let h;
+  try { h = fileHistory(HERE, path); } catch (e) {
+    console.error('读 git 历史失败：' + String(e && e.message ? e.message : e).slice(0, 200));
+    return EXIT.precondition;
+  }
+  if (adv.includes('--json')) { console.log(JSON.stringify({ ok: h.changes > 0, verb: 'history', data: { history: h } }, null, 2)); return h.changes > 0 ? EXIT.ok : EXIT.precondition; }
+  console.log(formatHistory(h));
+  return h.changes > 0 ? EXIT.ok : EXIT.precondition;
+}
 async function cmdGate(args) {
   const fi = args.indexOf('--files');
   const files = (fi >= 0 ? String(args[fi + 1] || '') : '').split(/[,\s]+/).filter(Boolean);
@@ -3264,7 +3286,7 @@ async function cmdDod(args = [], R = RESULT) {
 // 用 makeBuildVerb 收 ctx 注入，是为了让「合并判得对不对」能在不花钱的离线夹具里验。
 const buildVerb = makeBuildVerb({ EXIT, RESULT, HERE, die });
 
-const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
+const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, history: cmdHistory, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {
