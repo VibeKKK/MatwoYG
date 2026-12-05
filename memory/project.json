@@ -289,11 +289,12 @@
       "summary": "重定向处理器：跳转次数/方法改写/跨源剥头",
       "exports": [],
       "dependsOn": [],
-      "status": "pending",
+      "status": "done",
       "oracle": null,
-      "note": ""
+      "note": "",
+      "changedAt": "2026-12-05T11:21:36.422Z"
     }
   ],
   "notes": [],
-  "updatedAt": "2026-12-05T10:27:34.718Z"
+  "updatedAt": "2026-12-05T11:21:36.423Z"
 }

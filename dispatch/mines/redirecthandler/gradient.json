@@ -1,0 +1,13 @@
+{
+  "id": "redirecthandler",
+  "contract": "atwo-mine-gradient/1",
+  "source": "self",
+  "note": "上游 undici 没有可绑定的 redirect 测试（redirect-request.js / redirect-stream.js / redirect-pipeline.js 全要真服务器），断言由 dispatch/mines/redirecthandler/drive.cjs 按 RFC 7231 §6.4 自写，真值来源记 'self'，不计入外部占比。",
+  "shape": 0,
+  "drive": 19,
+  "ref": 19,
+  "stub": 0,
+  "ours": 19,
+  "real": null,
+  "upstreamTest": null
+}
