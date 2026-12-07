@@ -21,7 +21,10 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const DIR = path.join(ROOT, '.atw', 'nightly');
 const KEEP = 30;
-const TIMEOUT_MS = 20 * 60 * 1000;
+// 45 分钟：2026-12-04 是 259 个测试文件、2 路并行 689s，2026-12-05 长到 336 个，
+// 线性外推 689s * 336 / 259 ≈ 894s（约 15 分钟）；再加几个 39s 级慢测试落在最后的长尾，
+// 留到 45 分钟。20 分钟那档在 12-05 03:00 跑到 1200083ms 被杀，等于整晚白跑。
+const TIMEOUT_MS = 45 * 60 * 1000;
 
 const t0 = Date.now();
 const r = spawnSync(process.execPath, ['test/all.mjs'], {
@@ -37,6 +40,11 @@ const out = String(r.stdout || '') + String(r.stderr || '');
 const nums = out.match(/通过\s*(\d+)\s*\/\s*(\d+)/);
 const fails = [...new Set([...out.matchAll(/✗\s+(\S+\.test\.mjs)/g)].map((m) => m[1]))];
 
+// 超时被杀时拿不到末行的「通过 N / M」，pass/total 只能留 null（不猜）；
+// 但已经抓到的 fails 是实打实跑红的，可以反推「至少这么多个没过」，
+// 否则落盘的三个 null 看不出是「没跑完」还是「全过」。
+const timeoutMin = Number((ms / 60000).toFixed(1));
+
 const rec = {
   at: new Date().toISOString(),
   code: r.status,
@@ -46,6 +54,9 @@ const rec = {
   fail: nums ? Math.max(0, Number(nums[2]) - Number(nums[1])) : null,
   fails: fails.slice(0, 30),
   timedOut: !!r.error,
+  timeoutNote: r.error
+    ? '跑满 ' + timeoutMin + ' 分钟被杀，通过数未知，已知失败 ' + fails.length + ' 个'
+    : null,
   trigger: SCHEDULED ? 'scheduled' : 'manual',
 };
 
