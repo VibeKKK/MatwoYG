@@ -37,13 +37,16 @@ test('H1：两档用同一批变异体（分母必须一致）', () => {
   assert.equal(res.j.shape.counted, res.j.full.counted, 'A/B 分母不同 → 比的不是同一批变异体')
 })
 
-test('H1：不可对照的矿要单列，不许算成零增益', () => {
+test('H1：判官吃目录的四座也必须进对照（传目录，不是单文件）', () => {
   assert.ok(res.j, '没吐出 JSON')
   assert.ok(Array.isArray(res.j.notComparable), '缺 notComparable 字段')
-  // 判官吃目录的那四座必须在这里出现，而不是被算进 rows 的 0/0
+  // 2026-12-07：这四座改用目录候选后都能对照了。此前把它们记成「不可对照」是把
+  // 「我没接好接口」说成「没法比」—— 现在要求它们必须真的出现在 rows 里且有分母。
   for (const id of ['mock-utils', 'nanoid-core', 'readable', 'snapshot-recorder']) {
-    assert.ok(res.j.notComparable.includes(id), id + ' 应该被标成不可对照')
-    assert.ok(!res.j.rows.some((r) => r.id === id && r.full && r.full.counted > 0), id + ' 不该有对照读数')
+    const row = res.j.rows.find((r) => r.id === id)
+    assert.ok(row && row.full, id + ' 不在对照结果里')
+    assert.ok(row.full.counted > 0, id + ' 的分母是 0（说明又退回单文件传参了）')
+    assert.ok(!res.j.notComparable.includes(id), id + ' 不该再被标成不可对照')
   }
 })
 
