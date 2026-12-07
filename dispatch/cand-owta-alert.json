@@ -22,13 +22,13 @@
       },
       "meter": {
         "verified": 11,
-        "wallMs": 6700,
-        "tokens": 9800,
-        "bytes": 2174,
+        "wallMs": 9800,
+        "tokens": 9824,
+        "bytes": 2097,
         "deps": 0
       },
       "attest": {
-        "hash": "c272475e2dd8078400af75493307faaa4b04b86038ab60645e6cab1ac5d36ced",
+        "hash": "b818dae9909c17639c12cd0183921cf7f7ec17267647a890120efccf3f25495c",
         "ok": true
       },
       "judge": {

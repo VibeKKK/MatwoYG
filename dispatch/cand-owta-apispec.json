@@ -14,25 +14,25 @@
       "mech": {
         "compile": true,
         "test": true,
-        "ext": false
+        "ext": true
       },
       "tri": {
-        "value": 9,
-        "confidence": 0.9
+        "value": 10,
+        "confidence": 1
       },
       "meter": {
-        "verified": 9,
-        "wallMs": 17800,
-        "tokens": 27886,
-        "bytes": 9448,
+        "verified": 10,
+        "wallMs": 26800,
+        "tokens": 29998,
+        "bytes": 11706,
         "deps": 0
       },
       "attest": {
-        "hash": "0500a3f916e53a4a9c6859d49878dee617eee14c068a874ed9b3e48b0166ee89",
+        "hash": "dd5d71ff1ba677c00e505cfd5ef398f820ce69eaaf4ace3602781587f14cb7e5",
         "ok": true
       },
       "judge": {
-        "passed": 9,
+        "passed": 10,
         "total": 10,
         "fail": []
       }
