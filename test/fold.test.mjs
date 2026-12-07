@@ -89,11 +89,14 @@ t('行号超出 → line-out-of-range 且带总行数', () => {
 t('文件不存在 → file-missing', () => {
   eq(one('lib/nope.mjs:1 无', {}).rows[0].why, 'file-missing');
 });
-t('只给位置不给引文 → cite-only 判不过（核不了内容，不是差不多）', () => {
+// 2026-12-07 第二轮修正：这条原本判「核不过」，与 assay 的锚规则打架（assay 允许「path:N」）。
+// 现在判「过，但自报 position-only」—— 位置核过、内容没核过，两件事分开写，不许混成一句「核过了」。
+t('只给位置不给引文 → 过，但必须自报 position-only（不许伪装成逐字核过）', () => {
   const v = one('lib/a.mjs:4 这个函数', {});
-  eq(v.rows[0].why, 'cite-only');
-  eq(v.rows[0].ok, false);
-  eq(v.passed, 0);
+  eq(v.rows[0].why, 'position-only');
+  eq(v.rows[0].ok, true);
+  eq(v.passed, 1);
+  eq(v.positionOnly, 1);
 });
 t('file:line 后面的反引号原文照样核（旧实现只认「第 N 行」，这里以前是假绿）', () => {
   const v = one('lib/a.mjs:4 ' + BT + 'export function b(x) {' + BT + ' 是入口', {});
