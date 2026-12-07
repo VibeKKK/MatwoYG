@@ -4,7 +4,7 @@ import path from 'node:path';
 import * as GD from '../lib/grant-guard.mjs';
 import * as IO from '../lib/grants-cli.mjs';
 
-const dir = 'D:/tmp-flaky/guard-test-' + Date.now();
+const dir = (process.env.TEMP || process.env.TMPDIR || '/tmp').replace(/\\/g, '/') + '/atwo-tmp' + '/guard-test-' + Date.now();
 fs.mkdirSync(dir, { recursive: true });
 const clean = () => fs.rmSync(dir, { recursive: true, force: true });
 

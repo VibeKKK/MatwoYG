@@ -91,6 +91,7 @@ t('空清单不许算通过（verdict 是结帐但 detail 说明没产物）', (
   assert.match(p.detail, /没什么可审/);
 });
 t('formatTriage 打出路由与目录', () => {
+  // 这一条只验「打出来的目录就是给的那个目录」，不落盘，所以用字面路径即可（不制造任何目录）
   const p = planTriage([{ id: 'c1', answer: 'x', evidence: '' }], { dir: 'D:/x' });
   const s = formatTriage(p);
   assert.match(s, /分诊：1 份/);

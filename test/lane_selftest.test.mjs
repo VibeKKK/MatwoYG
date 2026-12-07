@@ -30,7 +30,11 @@ await t('unknown 通道：判没配好，且给出修法文案而不是空字符
 await t('gateLanes：摘掉的要带 why 与 fix，通过的留下；allowUnverified 直通', async () => {
   const m = await import('../lib/lane-selftest.mjs');
   const g = await m.gateLanes(['definitely-not-a-lane', 'deepseek'], { refresh: true });
-  assert.ok(g.ready.includes('deepseek'), 'deepseek 现在是通过状态（key 在）');
+  // 2026-12-07 修：原来断言「deepseek 必须在 ready」——这条依赖本机有没有配 key，
+  // CI 上没 key 就红、有 key 就绿，是环境依赖不是行为（Linux CI 上现形）。
+  // 改成不许无声消失：留下或被摘掉都行，被摘掉必须带理由。
+  assert.ok(g.ready.includes('deepseek') || g.dropped.some((x) => x.lane === 'deepseek' && x.why),
+    'deepseek 要么留下，要么被摘掉并写明理由 —— 不许沉默消失');
   const d = g.dropped.find((x) => x.lane === 'definitely-not-a-lane');
   assert.ok(d, '没配好的必须被摘掉');
   assert.ok(d.why && d.why.length > 2, '摘掉必须说明为什么');

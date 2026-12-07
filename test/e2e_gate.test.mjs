@@ -8,7 +8,7 @@ import { configOf, runE2E, formatE2E, CONFIG_REL } from "../lib/e2e.mjs";
 
 let pass = 0, fail = 0;
 const t = (name, fn) => { try { fn(); pass++; console.log("  ok  " + name); } catch (e) { fail++; console.log("  FAIL " + name + " —— " + e.message); } };
-const tmp = (() => { const d = "D:/tmp-flaky/e2e-" + Date.now(); fs.mkdirSync(d + "/.atw", { recursive: true }); return d; })();
+const tmp = (() => { const d = (process.env.TEMP || process.env.TMPDIR || '/tmp').replace(/\\/g, '/') + '/atwo-tmp' + "/e2e-" + Date.now(); fs.mkdirSync(d + "/.atw", { recursive: true }); return d; })();
 const cfg = (o) => fs.writeFileSync(path.join(tmp, CONFIG_REL), JSON.stringify(o));
 
 t("没配置：skip，且 detail 说明「没人定义过它」而不是「通过」", () => {

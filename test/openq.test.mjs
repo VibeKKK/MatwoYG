@@ -56,7 +56,7 @@ assert.match(Q.formatInbox(new Map(), {}), /没有待你拍板的事/);
 assert.equal(Q.formatAll(new Map()), '一条都没有。');
 
 // ── IO 层：真读写 ──
-const dir = 'D:/tmp-flaky/openq-test-' + Date.now();
+const dir = (process.env.TEMP || process.env.TMPDIR || '/tmp').replace(/\\/g, '/') + '/atwo-tmp' + '/openq-test-' + Date.now();
 fs.mkdirSync(dir, { recursive: true });
 const a1 = IO.ask(dir, ok());
 assert.equal(a1.id, 'Q1');

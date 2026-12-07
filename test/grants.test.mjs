@@ -63,7 +63,7 @@ assert.match(G.formatGrants(g), /人垄断/);
 assert.match(G.formatGrants(g2), /codebuddy：8 路/);
 
 // ── IO：没有授权书时明说未签 ──
-const dir = 'D:/tmp-flaky/grant-test-' + Date.now();
+const dir = (process.env.TEMP || process.env.TMPDIR || '/tmp').replace(/\\/g, '/') + '/atwo-tmp' + '/grant-test-' + Date.now();
 fs.mkdirSync(dir, { recursive: true });
 const r0 = IO.readGrants(dir);
 assert.equal(r0.signed, false);
