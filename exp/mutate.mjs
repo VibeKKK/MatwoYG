@@ -189,23 +189,32 @@ export function audit ({ impl, judge, maxMutants = 12 }) {
 }
 
 if (process.argv[1] && process.argv[1].endsWith('mutate.mjs')) {
-  const args = process.argv.slice(2);
+  const argv = process.argv.slice(2);
+  // 旗标不参与配对 —— 早先 `--json` 被当成 judge 路径，path.resolve(undefined) 直接崩。
+  const JSON_OUT = argv.includes('--json');
+  const pos = argv.filter((a) => !a.startsWith('--'));
   const pairs = [];
-  for (let i = 0; i < args.length; i += 2) pairs.push([args[i], args[i + 1]]);
-  if (!pairs.length) {
-    console.log('用法：node exp/mutate.mjs <impl> <judge> [<impl2> <judge2> …]');
+  for (let i = 0; i + 1 < pos.length; i += 2) pairs.push([pos[i], pos[i + 1]]);
+  if (!pairs.length || pos.length % 2) {
+    console.error('用法：node exp/mutate.mjs <impl> <judge> [<impl2> <judge2> …] [--json]');
     process.exit(2);
   }
   const all = [];
   for (const [impl, judge] of pairs) {
     const a = audit({ impl, judge });
-    all.push(a);
-    console.log((a.killRate === null ? '—' : a.killRate) + '  ' + impl + '  ×' + a.judge.replace(/^dispatch\/mines\//, ''));
-    if (a.survivors && a.survivors.length) console.log('     存活变异（判官盲区）：' + a.survivors.join(', '));
-    if (a.note) console.log('     ' + a.note);
+    all.push({ impl, ...a });
+    if (!JSON_OUT) {
+      console.log((a.killRate === null ? '—' : a.killRate) + '  ' + impl + '  ×' + a.judge.split('dispatch/mines/').pop());
+      if (a.survivors && a.survivors.length) console.log('     存活变异（判官盲区）：' + a.survivors.join(', '));
+      if (a.note) console.log('     ' + a.note);
+    }
   }
   const tot = all.reduce((n, a) => n + (a.total || 0), 0);
   const kil = all.reduce((n, a) => n + (a.killed || 0), 0);
-  console.log('');
-  console.log('合计杀死 ' + kil + ' / ' + tot + (tot ? '（' + Math.round((kil / tot) * 100) + '%）' : ''));
+  if (JSON_OUT) {
+    console.log(JSON.stringify({ pairs: all, total: tot, killed: kil, killRate: tot ? Math.round((kil / tot) * 1000) / 1000 : null }, null, 2));
+  } else {
+    console.log('');
+    console.log('合计杀死 ' + kil + ' / ' + tot + (tot ? '（' + Math.round((kil / tot) * 100) + '%）' : ''));
+  }
 }

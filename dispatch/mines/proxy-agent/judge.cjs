@@ -61,8 +61,14 @@ if (withDrive) {
 // 关掉用法：--no-real。变异审计证明不开时 tunnel 那 100 行无人看（4 个变异体全存活）。
 const withReal = driveOnly || !process.argv.includes("--no-real")
 if (withReal) {
+  // 量上游时不加 ours-only 断言（那会让「用我的尺子量别人」重演）；量我们自己的实现必须加，
+  // 否则 proxy-agent 的 headers 归一化这类只有本实现才有的契约就永远没有判官看着。
+  const candIsUpstream = path.resolve(cand).split(/[\\/]/).includes('_external')
+  const realEnv = { ...process.env }
+  delete realEnv.NODE_TEST_CONTEXT
+  if (!candIsUpstream) realEnv.PA_OURS_ONLY = "1"
   const rr = cp.spawnSync(process.execPath, [path.join(ROOT, "exp", "proxyagent", "run-drive-real.cjs"), cand],
-    { cwd: ROOT, encoding: "utf8", timeout: 420000 })
+    { env: realEnv, cwd: ROOT, encoding: "utf8", timeout: 420000 })
   const rout = String(rr.stdout || "")
   const rm = rout.match(new RegExp("([0-9]+) 通过 / ([0-9]+) 失败"))
   if (!rm) {

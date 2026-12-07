@@ -4,5 +4,14 @@
   "stub": 0,
   "at": "2026-12-03T14:03:56.993Z",
   "by": "历史实测",
-  "source": "round17 实测（空壳 0/30）"
+  "source": "round17 实测（空壳 0/30）",
+  "mutation": {
+    "tool": "exp/mutate.mjs",
+    "measuredAt": "2026-12-07",
+    "killRate": 1,
+    "killed": 3,
+    "counted": 3,
+    "survivors": [],
+    "note": "2026-12-07 补齐：此前 .atw/mutate-all.mjs 跑过但没落进 gradient，报表读不到。"
+  }
 }

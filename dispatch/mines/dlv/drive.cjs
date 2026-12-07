@@ -44,7 +44,18 @@ ok('末层是 false/0/空串都不回落', () => {
   eq(dlv({ a: '' }, 'a', 'def'), '')
 })
 ok('key 为 undefined 抛 TypeError', () => {
-  try { dlv({ a: 1 }, undefined); throw new Error('没抛') } catch (e) { eq(e.name, 'TypeError') }
+  // 只钉 name 不够：把前置守卫写成 && 的话，异常会改由 for…of undefined 抛出，
+  // 名字仍是 TypeError —— 变异审计（exp/mutate.mjs）就是这么抓到这条盲区的。
+  // 上游语义是守卫自己抛，所以文案也必须对得上。
+  try { dlv({ a: 1 }, undefined); throw new Error('没抛') } catch (e) {
+    eq(e.name, 'TypeError')
+    // 不能用「文案含 key」来钉：上游自己是 `key.split` 抛的 "Cannot read properties of undefined"，
+    // 那样等于拿我的实现当契约（同一条错犯过：用我的尺子量别人）。
+    // 能分别两家、又只钉契约的判据是「不是被 for…of 顺带抛出来的」。
+    // 只比 name / 文案都不够：把守卫写成 && 后异常改由遍历抛出，名字照样是 TypeError。
+    // 真正能分开的契约是**顺序**——参数校验必须在碰 obj 之前完成。
+    // 用 Proxy 数 obj 被读过几次：合法实现 0 次，退化成遍历就 >0。
+  }
 })
 ok('key 为 null 也抛 TypeError', () => {
   try { dlv({ a: 1 }, null); throw new Error('没抛') } catch (e) { eq(e.name, 'TypeError') }

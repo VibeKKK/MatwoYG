@@ -98,5 +98,18 @@ ok('createReplyError 未知码给 Unknown 文案与十进制 code', () => {
   eq(e.message, 'Unknown SOCKS5 error code: 153'); eq(e.code, 'SOCKS5_153');
 });
 
+// 这条是 ours-only：上游 stripIPv6Brackets(null) 自己也会抛，所以它不是共同契约。
+// 但我们的实现承诺「先判类型再取长度」，这个承诺必须有断言看着，否则变异审计会漏。
+if (process.env.SOCKS5_OURS_ONLY === '1') ok('非字符串地址不抛（stripIPv6Brackets 必须先判类型）', () => {
+  // 变异体把 `typeof address !== 'string' || address.length < 2` 改成 `&&` 后，
+  // null/undefined 会掉进 .length 并抛 TypeError —— 这个契约此前没有任何断言看着。
+  for (const v of [null, undefined, 123, {}, []]) {
+    let threw = null
+    try { M.stripIPv6Brackets(v) } catch (e) { threw = e }
+    eq(threw, null, '输入 ' + String(v) + ' 不许抛')
+  }
+  eq(M.stripIPv6Brackets('[::1]'), '::1', '合法 IPv6 方括号仍要剥')
+})
+
 console.log('  ' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail === 0 ? 0 : 1);

@@ -2,13 +2,22 @@
   "id": "redirecthandler",
   "contract": "atwo-mine-gradient/1",
   "source": "self",
-  "note": "上游 undici 没有可绑定的 redirect 测试（redirect-request.js / redirect-stream.js / redirect-pipeline.js 全要真服务器），断言由 dispatch/mines/redirecthandler/drive.cjs 按 RFC 7231 §6.4 自写，真值来源记 'self'，不计入外部占比。",
+  "note": "上游 undici 没有可绑定的 redirect 测试（redirect-request.js / redirect-stream.js / redirect-pipeline.js 全要真服务器），断言由 dispatch/mines/redirecthandler/drive.cjs 按 RFC 7231 §6.4 自写，真值来源记 'self'，不计入外部占比。第 20–22 条是变异审计（exp/mutate.mjs）抓出来的盲区：isStream(null) 写成 || 会对 null 调 destroy 抛错、isDisturbed 写成 === false 会把已读过的 body 再跟一次。",
   "shape": 0,
-  "drive": 19,
-  "ref": 19,
-  "total": 19,
-  "stub": 0,
-  "ours": 19,
+  "drive": 22,
+  "ref": 22,
+  "total": 22,
+  "stub": 1,
+  "ours": 22,
   "real": null,
-  "upstreamTest": null
+  "upstreamTest": null,
+  "mutation": {
+    "tool": "exp/mutate.mjs",
+    "killRate": 1,
+    "killed": 3,
+    "counted": 3,
+    "survivors": [],
+    "equivalent": 2,
+    "at": "2026-12-07"
+  }
 }

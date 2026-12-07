@@ -25,5 +25,14 @@
   "measuredAt": "2026-12-05",
   "note": "64 = 上游自带 49 + 深度驱动 15。驱动钉的是上游测试没覆盖的语义：UND_ERR 标记位（Symbol.for 可查）、RequestAbortedError 的 name 是 'AbortError'、BalancedPoolMissingUpstreamError 的 name 是 'MissingUpstreamError'、WebAssemblyNotSupportedError 的 name 是 'Error' 且不算 UndiciError、HTTPParserError 的 code/data 可选赋值与 HPE_ 前缀、RequestRetryError/ResponseError 的 options 解构与 bodyTruncated 默认值、SecureProxyConnectionError 的 cause 透传、Socks5ProxyError 的 code 可覆盖、空串 message 回落默认文案、stack 首行含 name。本轮同时把 exp/errors/errors.cjs 从 19 个类补到 28 个类（5 个类的构造签名带解构选项，无参会抛是契约）。空壳 21 分来自上游自带测试里的负例与驱动里的负断言（它们不需要实现成立）。",
   "at": "2026-12-05T07:53:34.967Z",
-  "by": "remeasure"
+  "by": "remeasure",
+  "mutation": {
+    "tool": "exp/mutate.mjs",
+    "killRate": 1,
+    "killed": 1,
+    "counted": 1,
+    "survivors": [],
+    "equivalent": 3,
+    "at": "2026-12-07"
+  }
 }

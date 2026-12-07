@@ -9,19 +9,19 @@
     "source": "undici test/socks5-utils.js"
   },
   "drive": {
-    "asserts": 13,
+    "asserts": 14,
     "ref": 13,
     "stub": 0,
-    "ours": 13,
+    "ours": 14,
     "file": "dispatch/mines/socks5-utils/drive.cjs"
   },
   "real": null,
-  "ours": 23,
+  "ours": 24,
   "upstreamTest": "test/socks5_drive.test.mjs",
   "measuredAt": "2026-12-05",
-  "note": "23 条 = 上游自带 10 + 深度驱动 13（内嵌 IPv4 折叠 / 域名长度前缀 / 过短 buffer / 未知类型 / 错误码文案与 code）。深度驱动逼出我们 2 条真缺陷：错误消息是中文、未按上游原文。",
+  "note": "23 条 = 上游自带 10 + 深度驱动 13（内嵌 IPv4 折叠 / 域名长度前缀 / 过短 buffer / 未知类型 / 错误码文案与 code）。深度驱动逼出我们 2 条真缺陷：错误消息是中文、未按上游原文。 2026-12-07：第 14 条（非字符串地址不许抛）是 ours-only —— 上游 stripIPv6Brackets(null) 自己也会抛，故只在量我们时计入（ref 23 / ours 24）。",
   "ref": 23,
-  "total": 23,
+  "total": 24,
   "stub": 0,
   "at": "2026-12-05T07:18:17.360Z",
   "by": "remeasure",
@@ -29,12 +29,10 @@
   "mutation": {
     "tool": "exp/mutate.mjs",
     "measuredAt": "2026-12-07",
-    "killRate": 0,
-    "killed": 0,
-    "cases": 1,
-    "survivors": [
-      "and-or@L17"
-    ],
-    "note": "等价变体：stripIPv6Brackets 的首个判断里 typeof!==\"string\" 与 length<2 互斥于同一分支，改成 && 行为不变"
+    "killRate": 1,
+    "killed": 1,
+    "counted": 1,
+    "survivors": [],
+    "note": "2026-12-07 补第 14 条断言（非字符串地址不许抛）后 1/1 杀死。此前那一分被记成「等价变体」是错的：`typeof address !== \"string\" || address.length < 2` 改成 && 后，null/undefined 会先取 .length 抛 TypeError —— 是可观测差异，只是当时没有断言看着。"
   }
 }

@@ -5,6 +5,7 @@
 // 所以这里按 RFC 7231 §6.4 + undici 源码语义自己写。
 // 用法：node drive.cjs <candidate.cjs>
 // 输出：最后一行 {"passed":N,"total":M,"fail":[...]}
+// 22 条：19 条覆盖跳转语义 + 3 条覆盖 body 形态边界（变异审计抓出的盲区）
 
 const path = require('node:path')
 
@@ -229,6 +230,36 @@ check('数组对形态 [[k,v]] 的跨源剥离生效', () => {
   h.onResponseEnd({})
   const names = fake.calls[0].opts.headers.map(String).map((s) => s.toLowerCase())
   return !names.includes('authorization') && names.includes('x-keep')
+})
+
+// 20 POST 无 body（body 为 null）遇 301 不许炸：isStream(null) 必须是假，
+//    写成 `v != null || …` 就会对 null 调 destroy 抛 TypeError —— 这是变异审计抓到的盲区。
+check('POST 无 body（null）跟 301 不抛且改成 GET', () => {
+  const { handler } = collect()
+  const { h, fake } = newHandler({ method: 'POST', path: '/a', origin: 'http://a.test', body: null, headers: [] }, 3, handler)
+  h.onResponseStart({}, 301, { location: '/b' })
+  h.onResponseEnd({})
+  return fake.calls.length === 1 && fake.calls[0].opts.method === 'GET'
+})
+
+// 21 非流对象作 body（没有 pipe、没有 destroy）遇 303 也不许炸
+check('普通对象作 body 跟 303 不抛', () => {
+  const { handler } = collect()
+  const { h, fake } = newHandler({ method: 'POST', path: '/a', origin: 'http://a.test', body: { a: 1 }, headers: [] }, 3, handler)
+  h.onResponseStart({}, 303, { location: '/b' })
+  h.onResponseEnd({})
+  return fake.calls.length === 1 && fake.calls[0].opts.method === 'GET'
+})
+
+// 22 已被读过（disturbed）的 body 不许再跟随：disturbed 判定写成 === false 就会跟
+check('body 已 disturbed 时不跟随跳转', () => {
+  let seen = 0
+  const fake = { dispatch: () => { seen++ }, calls: [] }
+  const body = { disturbed: true }
+  const h = new RedirectHandler(fake.dispatch, 3, { method: 'POST', path: '/a', origin: 'http://a.test', body, headers: [] }, { onResponseStart () {}, onResponseData () {}, onResponseEnd () {} })
+  h.onResponseStart({}, 307, { location: '/b' })
+  h.onResponseEnd({})
+  return seen === 0
 })
 
 const failed = results.filter((r) => !r.ok)

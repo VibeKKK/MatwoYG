@@ -19,9 +19,9 @@ const HERE = __dirname;
 const UP = path.join(HERE, 'upstream');
 
 // --drive 追加 13 条纯函数深度断言（内嵌 IPv4 / 长度前缀 / 未知类型 / 错误码文案）
-function driveExtra (candFile) {
+function driveExtra (candFile, oursOnly) {
   const cp = require('node:child_process');
-  const r = cp.spawnSync(process.execPath, [path.join(HERE, 'drive.cjs'), candFile], { encoding: 'utf8', timeout: 180000 });
+  const r = cp.spawnSync(process.execPath, [path.join(HERE, 'drive.cjs'), candFile], { encoding: 'utf8', timeout: 180000, env: { ...process.env, SOCKS5_OURS_ONLY: oursOnly ? '1' : '0' } });
   const out = String(r.stdout || '');
   const m = out.match(new RegExp('([0-9]+) 通过 / ([0-9]+) 失败'));
   if (!m) return { pass: 0, fail: 13, names: ['深度驱动没跑起来：' + String(r.stderr || out).slice(0, 110)] };
@@ -73,9 +73,11 @@ function main () {
   }
   const r = run(path.resolve(cand));
   let pass = r.pass; let fail = r.fail; const names = r.failedNames.slice();
-  if (!process.argv.includes('--no-drive')) { const d = driveExtra(path.resolve(cand)); pass += d.pass; fail += d.fail; names.push(...d.names) }
+    const candAbs = path.resolve(cand);
+    const candIsUpstream = candAbs.split(/[\\/]/).includes('_external');
+    const d = driveExtra(candAbs, !candIsUpstream); pass += d.pass; fail += d.fail; names.push(...d.names)
   console.log(JSON.stringify({ passed: pass, total: pass + fail, fail: names }));
-  process.exit(fail === 0 && pass >= 23 ? 0 : 4);
+  process.exit(fail === 0 && pass >= 24 ? 0 : 1)
 }
 
 main();

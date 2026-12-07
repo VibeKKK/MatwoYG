@@ -7,5 +7,14 @@
   "ref": null,
   "stub": 0,
   "ours": 16,
-  "drive": 16
+  "drive": 16,
+  "mutation": {
+    "tool": "exp/mutate.mjs",
+    "killRate": 1,
+    "killed": 3,
+    "counted": 3,
+    "survivors": [],
+    "equivalent": 2,
+    "at": "2026-12-07"
+  }
 }

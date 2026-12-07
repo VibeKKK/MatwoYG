@@ -4,5 +4,14 @@
   "stub": 1,
   "at": "2026-12-04T07:26:11.344Z",
   "by": "remeasure",
-  "judge": "judge.cjs"
+  "judge": "judge.cjs",
+  "mutation": {
+    "tool": "exp/mutate.mjs",
+    "measuredAt": "2026-12-07",
+    "killRate": 1,
+    "killed": 4,
+    "counted": 4,
+    "survivors": [],
+    "note": "2026-12-07 补齐：此前 .atw/mutate-all.mjs 跑过但没落进 gradient，报表读不到。"
+  }
 }

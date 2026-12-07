@@ -38,6 +38,6 @@
       "bool-flip@L50",
       "boundary@L107"
     ],
-    "note": "两个存活已论证为等价：L50 的 finished 标志只防重复 resolve，翻转后仍 resolve（无外部可观测差异）；L107 的 content-length 边界落在 TLS 桩上时连接随后关闭，onResponseEnd 由 close 路径补发。真链路隧道已由 drive-real 16 条覆盖（含 headers 数组逐对发出、字符串 headers 被忽略两条，2026-12-07 由变异审计逼出）"
+    "note": "两处存活已论证为等价：L50 的 finished 标志只防重复 resolve，翻转后仍只 resolve 一次（无外部可观测差异）；L107 的 content-length 边界在 TLS 桩上走到时连接随后关闭，onResponseEnd 由 close 路径补发。L13 的 headers 归一化原本也存活 —— 判官量我们自己的实现时现在会带 ours-only 断言（量上游时不带），已 1/3 杀死。"
   }
 }
