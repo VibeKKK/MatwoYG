@@ -93,6 +93,24 @@ async function main () {
     (en && Buffer.concat(en.body).toString()) + '/' + (zh && Buffer.concat(zh.body).toString()))
   ok('两条记录各 2 字节都计进 size（不是覆盖成 1 条）', varyStore.size === 4, varyStore.size)
 
+  // 变异审计挖出来的两条盲区（2026-12-07）：判决头值相等时 null 的语义
+  // headerValueEquals(null, null) 必须 true —— 请求没带该头、存的时候也没有 → 要命中
+  const nullStore = new MemoryCacheStore()
+  const kNoHdr = keyOf({ headers: {} })
+  await write(nullStore, kNoHdr, val({ vary: { 'accept-encoding': null } }), [Buffer.from('plain')])
+  ok('请求没带头、存的也没有 → 必须命中（null 与 null 相等）',
+    !!nullStore.get(keyOf({ headers: {} })),
+    JSON.stringify(nullStore.get(keyOf({ headers: {} })) && 'hit'))
+  // 反过来：存的时候没这个头，来的请求带了 → 不许当命中（空值不是「匹配一切」）
+  ok('存的没有、请求带了 → 不许命中（null 不是通配符）',
+    nullStore.get(keyOf({ headers: { 'accept-encoding': 'gzip' } })) === undefined,
+    String(nullStore.get(keyOf({ headers: { 'accept-encoding': 'gzip' } }))))
+
+  // isFull 的边界：写满正好等于 maxSize 时就必须报满（>= 不是 >）
+  const exactStore = new MemoryCacheStore({ maxSize: 5 })
+  await write(exactStore, keyOf(), val({}), [Buffer.from('12345')])
+  ok('size 正好等于 maxSize 时 isFull() 必须 true', exactStore.isFull() === true, exactStore.size + '/' + 5)
+
   // 过期：deleteAt 已过 → 取不到
   const expStore = new MemoryCacheStore()
   await write(expStore, keyOf(), val({ deleteAt: Date.now() - 1 }), [Buffer.from('stale')])

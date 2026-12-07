@@ -76,3 +76,22 @@ test('真实仓库：redirecthandler 必须是自造（无 upstream）', () => {
   assert.ok(!s.external.mines.some((m) => m.id === 'redirecthandler'));
   assert.ok(!s.mixed.some((m) => m.id === 'redirecthandler' && m.upstream > 0));
 });
+
+
+// 2026-12-07：条数多不等于有牙。变异审计的读数必须进报表，
+// 而且「没测过」要和「测过但 0 分」分开 —— 前者是未知，后者是已知的弱。
+test('mutation 汇总只数测过的矿：没 killRate 的不进分母', () => {
+  const root = tmpRepo({
+    mines: {
+      good: { 'drive.cjs': 'ok("a", true)\n', 'gradient.json': '{"mutation":{"killRate":1,"killed":3,"counted":3}}' },
+      weak: { 'drive.cjs': 'ok("a", true)\n', 'gradient.json': '{"mutation":{"killRate":0,"killed":0,"counted":2,"survivors":["bool-flip@L28"]}}' },
+      unmeasured: { 'drive.cjs': 'ok("a", true)\n', 'gradient.json': '{}' },
+    },
+  });
+  const s = scanJudgeSources(root);
+  assert.equal(s.mutation.measured, 2);
+  assert.equal(s.mutation.cases, 5);
+  assert.equal(s.mutation.killed, 3);
+  assert.equal(s.mutation.withSurvivors, 1);
+  assert.equal(s.mutation.worst.id, 'weak');
+});

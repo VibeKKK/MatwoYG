@@ -44,19 +44,19 @@ async function main () {
     M = require(path.join(sandbox(cand), 'lib', 'web', 'fetch', 'response.js'))
   } catch (e) {
     // 加载即失败（空壳常这样）：如实记 0/9，不要当成「驱动自身异常」
-    for (const n of ['body 是流', 'arrayBuffer', 'json', 'blob', 'clone 双读', '读后 clone 抛错', 'statusText', 'type', 'error()']) {
+    for (const n of ['body 是流', 'arrayBuffer', 'json', 'blob', 'clone 双读', '读后 clone 抛错', 'statusText', 'type', 'error()', '普通对象 body', '299 上界']) {
       console.log('  FAIL ' + n + '  加载失败：' + String(e && e.message).slice(0, 80))
     }
-    console.log('  0 通过 / 9 失败')
+    console.log('  0 通过 / ' + names.length + ' 失败')
     process.exit(1)
   }
   const R = M.Response || M.default
   if (typeof R !== 'function') { console.log('  FAIL 没有导出 Response'); process.exit(1) }
   // 构造就失败（空壳常这样）：也是 0/9，不是「驱动自身异常」
   try { void new R('probe') } catch (e) {
-    const names = ['body 是流', 'arrayBuffer', 'json', 'blob', 'clone 双读', '读后 clone 抛错', 'statusText', 'type', 'error()']
+    const names = ['body 是流', 'arrayBuffer', 'json', 'blob', 'clone 双读', '读后 clone 抛错', 'statusText', 'type', 'error()', '普通对象 body', '299 上界']
     for (const n of names) console.log('  FAIL ' + n + '  构造失败：' + String(e && e.message).slice(0, 80))
-    console.log('  0 通过 / 9 失败')
+    console.log('  0 通过 / ' + names.length + ' 失败')
     process.exit(1)
   }
 
@@ -104,6 +104,18 @@ async function main () {
   // 9 静态 Response.error() → type 'error'、status 0
   const re = typeof R.error === 'function' ? R.error() : null
   ok("静态 error() 给出 type='error' 且 status 0", !!re && re.type === 'error' && re.status === 0, re && { type: re.type, status: re.status })
+
+  // 变异审计挖出来的两条盲区（2026-12-07）
+  // 变异审计挖出来的盲区（2026-12-07）：普通对象 body 的语义
+  // 实测上游 new Response({a:1}).text() === "[object Object]" —— 不抛、按 String 处理；
+  // 而 isStream 判定若写成 && 的反面（||），会把对象当流直接透传，text() 就不再是这个值。
+  let objText = null
+  try { objText = await new R({ a: 1 }).text() } catch (e) { objText = "抛:" + e.name }
+  ok('普通对象 body 按 String 处理（不抛、不当流透传）', objText === '[object Object]', objText)
+  // ok 的上界是 299 含等号：299 算成功、300 不算
+  ok('299 算成功、300 不算（上界含等号）',
+    new R('x', { status: 299 }).ok === true && new R('x', { status: 300 }).ok === false,
+    new R('x', { status: 299 }).ok + '/' + new R('x', { status: 300 }).ok)
 
   console.log('  ' + pass + ' 通过 / ' + fail + ' 失败')
   process.exit(fail ? 1 : 0)

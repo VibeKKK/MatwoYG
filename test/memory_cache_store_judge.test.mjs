@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const JUDGE = path.join(ROOT, 'dispatch', 'mines', 'memory-cache-store', 'judge.cjs')
 const SHAPE = 20
-const DRIVE = 17
+const DRIVE = 20 // 2026-12-07 补三条盲区：null 头相等、null 不是通配符、isFull 边界含等号
 
 function score (artifact) {
   const r = spawnSync(process.execPath, [JUDGE, path.join(ROOT, artifact), '--drive'], { cwd: ROOT, encoding: 'utf8', timeout: 300000 })

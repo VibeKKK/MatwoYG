@@ -55,12 +55,26 @@ function parses (file) {
   return r.status === 0;
 }
 
-function runJudge (judge, cand) {
+// 判官输出最后一行 JSON 里的分数（passed/total），没有就返回 null。
+function parseScore (out) {
+  const ls = String(out || '').split(String.fromCharCode(10)).filter(Boolean);
+  for (let k = ls.length - 1; k >= 0; k--) {
+    try {
+      const j = JSON.parse(ls[k]);
+      if (j && typeof j.passed === 'number' && typeof j.total === 'number') return { passed: j.passed, total: j.total };
+    } catch {}
+  }
+  return null;
+}
+
+function runJudge (judge, cand, baseScore) {
   const r = spawnSync(process.execPath, [judge, cand], { encoding: 'utf8', timeout: 120_000, cwd: ROOT });
   const out = (r.stdout || '') + (r.stderr || '');
   if (r.error || r.status === null) return { verdict: 'unknown', why: 'timeout/error', out };
   // 判官自己的「跑不起来」约定：exit 4 或显式说跑不起来
   if (r.status === 4 || /跑不起来|没吐出 JSON/.test(out)) return { verdict: 'unknown', why: 'judge-unavailable', out };
+  const sc = parseScore(out);
+  if (sc && baseScore) return { verdict: sc.passed < baseScore.passed ? 'killed' : 'alive', out, why: 'by-score ' + sc.passed + '<' + baseScore.passed };
   return { verdict: r.status === 0 ? 'alive' : 'killed', out };
 }
 
@@ -68,6 +82,10 @@ export function audit ({ impl, judge, maxMutants = 12 }) {
   const implAbs = path.resolve(ROOT, impl);
   const judgeAbs = path.resolve(ROOT, judge);
   const src = fs.readFileSync(implAbs, 'utf8');
+  // 基线分数：判官普遍「失败也退 0」，只能比分数不能比退出码
+  const baseRun = runJudge(judgeAbs, implAbs, null)
+  const baseScore = parseScore(baseRun.out)
+
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mutate-'));
   const ext = path.extname(implAbs) || '.js';
 
@@ -88,7 +106,7 @@ export function audit ({ impl, judge, maxMutants = 12 }) {
     const f = path.join(dir, 'mutant-' + m.id + ext);
     fs.writeFileSync(f, mutated.text);
     if (!parses(f)) { rows.push({ mutator: m.id, status: 'syntax-error' }); continue; }
-    const v = runJudge(judgeAbs, f);
+    const v = runJudge(judgeAbs, f, baseScore);
     rows.push({ mutator: m.id, status: v.verdict, file: f, at: mutated.at, what: mutated.what });
   }
 

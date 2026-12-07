@@ -58,7 +58,7 @@ async function run (cand) {
 }
 
 // --drive 追加 9 条深度断言（body 流 / json / blob / clone 双读 / 读后 clone / statusText / type / error()）
-const withDrive = process.argv.includes('--drive')
+const withDrive = !process.argv.includes('--no-drive')
 function driveExtra (cand) {
   const cp = require('node:child_process')
   const r = cp.spawnSync(process.execPath, [path.join(HERE, 'drive.cjs'), cand], { encoding: 'utf8', timeout: 180000 })

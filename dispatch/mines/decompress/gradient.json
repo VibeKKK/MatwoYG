@@ -1,13 +1,7 @@
 {
   "id": "decompress",
   "upstream": "_external/undici/lib/interceptor/decompress.js",
-  "drive": {
-    "asserts": 9,
-    "ref": 9,
-    "stub": 0,
-    "ours": 9,
-    "file": "dispatch/mines/decompress/drive.cjs"
-  },
+  "drive": 4,
   "ours": 13,
   "upstreamTest": "test/decompress_drive.test.mjs",
   "measuredAt": "2026-12-05",
@@ -17,5 +11,11 @@
   "stub": 0,
   "at": "2026-12-05T07:18:36.926Z",
   "by": "remeasure",
-  "judge": "judge.cjs"
+  "judge": "judge.cjs",
+  "mutation": {
+    "tool": "exp/mutate.mjs",
+    "killRate": 1,
+    "killed": 4,
+    "counted": 4
+  }
 }

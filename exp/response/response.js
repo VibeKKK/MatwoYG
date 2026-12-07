@@ -18,6 +18,8 @@ function toStream (body) {
     return new ReadableStream({ start (c) { c.enqueue(new Uint8Array(bytes)); c.close() } })
   }
   if (typeof body === 'object' && typeof body.getReader === 'function') return body
+  // 上游对「普通对象 body」不抛：按规范 String(body) 后当文本（实测 new Response({a:1}).text() === "[object Object]"）
+  if (typeof body === 'object') return toStream(String(body))
   throw new TypeError('unsupported body type')
 }
 

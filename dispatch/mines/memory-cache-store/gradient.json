@@ -1,8 +1,16 @@
 {
   "ref": 37,
-  "total": 37,
-  "stub": 9,
+  "total": 40,
+  "stub": 10,
   "at": "2026-12-05T09:17:11.363Z",
   "by": "remeasure",
-  "judge": "judge.cjs"
+  "judge": "judge.cjs",
+  "ours": 40,
+  "drive": 20,
+  "mutation": {
+    "tool": "exp/mutate.mjs",
+    "killRate": 1,
+    "killed": 3,
+    "counted": 3
+  }
 }
