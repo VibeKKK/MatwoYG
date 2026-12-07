@@ -93,9 +93,36 @@ t('fanout --depth-max>1 真的走树，而不是只让父审改读折叠表', ()
 
 t('CLI 自描述表里有 tree，且参数与实现一致', () => {
   const spec = fs.readFileSync(path.join(HERE, 'lib', 'cli-spec.mjs'), 'utf8');
-  const block = spec.slice(spec.indexOf("  tree: {"), spec.indexOf("  offer: {"));
-  for (const f of ['--depth', '--parts', '--lane', '--review-lane', '--split-file', '--inline-files']) {
+  const block = spec.slice(spec.indexOf("  tree: {"), spec.indexOf("  chain: {"));
+  for (const f of ['--depth', '--parts', '--lane', '--review-lane', '--split-file', '--inline-files', '--lines-per-slice']) {
     assert.ok(block.includes(f), 'spec 缺 ' + f);
   }
   assert.ok(/cost: 'spawn'/.test(block), '它会真派 AI，必须标 spawn');
+});
+
+t('片大小驱动叶子数：给了 --lines-per-slice 就按行数反推，不再按 parts^depth 摊', () => {
+  const text = mk(48, 'l');
+  const p = planTree({ task: 't', depthMax: 2, parts: 3, linesPerSlice: 6, sources: [{ file: 'a.mjs', text }] });
+  assert.strictEqual(p.units.length, 8, '48 行 / 每片 6 行 = 8 片，实际 ' + p.units.length);
+  for (const u of p.units) {
+    assert.ok(u.to - u.from + 1 <= 6, u.id + ' 超出片上限：' + (u.to - u.from + 1) + ' 行');
+  }
+  assert.strictEqual(p.units.reduce((a, u) => a + (u.to - u.from + 1), 0), 48, '不许漏行');
+  assert.strictEqual(p.requested.linesPerSlice, 6);
+});
+
+t('不给 --lines-per-slice 时行为跟以前一样（按 parts^depth）', () => {
+  const text = mk(48, 'l');
+  const withSlice = planTree({ task: 't', depthMax: 2, parts: 3, linesPerSlice: 0, sources: [{ file: 'a.mjs', text }] });
+  const without = planTree({ task: 't', depthMax: 2, parts: 3, sources: [{ file: 'a.mjs', text }] });
+  assert.strictEqual(withSlice.units.length, without.units.length);
+  assert.strictEqual(withSlice.requested.linesPerSlice, null);
+  assert.strictEqual(without.requested.linesPerSlice, null);
+});
+
+t('片大小也受总行数与上限约束：每片 1 行不会比文件行数更多叶子', () => {
+  const text = mk(7, 'l');
+  const p = planTree({ task: 't', depthMax: 1, parts: 3, linesPerSlice: 1, sources: [{ file: 'a.mjs', text }] });
+  assert.ok(p.units.length <= 7, '叶子数不许超过总行数，实际 ' + p.units.length);
+  assert.strictEqual(p.units.reduce((a, u) => a + (u.to - u.from + 1), 0), 7);
 });

@@ -13,6 +13,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { attestFiles, auditAttestations, formatAudit, appendAttestation, readAttestations } from './lib/accept-attest.mjs';
 import { signinAll, formatSignin } from './signin/index.mjs';
 import { checkDrifts, formatDrifts } from './lib/drift.mjs';
+import { seal as sealChain, verify as verifyChain, formatVerify as formatChain } from './lib/evidence-chain.mjs';
 import { auditBatch, formatRealBatch } from './lib/real-batch.mjs';
 import { run as runDispatch, formatDispatch, tablePath as dispatchTablePath, pickRun, formatPick } from './lib/dispatch-cli.mjs';
 import { engines as adapterEngines, sniff as adapterSniff, unify as adapterUnify, formatView as adapterFormatView, challengeAll as adapterChallengeAll, emit as adapterEmit, formatChallenge as adapterFormatChallenge, formatHandoff as adapterFormatHandoff, submit as adapterSubmit, formatReceipt as adapterFormatReceipt } from './lib/adapter.mjs';
@@ -3043,6 +3044,7 @@ async function cmdTree(args = [], R = RESULT) {
   const take = (name) => { const i = a.indexOf(name); if (i < 0) return null; const v = a[i + 1]; a.splice(i, 2); return v; };
   const depth = Math.max(1, Number(take('--depth') || 3));
   const parts = Math.max(1, Number(take('--parts') || 3));
+  const linesPerSlice = Math.max(0, Number(take('--lines-per-slice') || 0));
   const lane = take('--lane') || 'deepseek';
   const reviewLane = take('--review-lane') || lane;
   const files = [];
@@ -3063,7 +3065,7 @@ async function cmdTree(args = [], R = RESULT) {
     if (!fs.existsSync(p)) { console.log('找不到要切分的文件：' + rel); return EXIT.usage; }
     sources.push({ file: rel, text: fs.readFileSync(p, 'utf8') });
   }
-  const plan = planTreeSplit({ task, depthMax: depth, parts, sources });
+  const plan = planTreeSplit({ task, depthMax: depth, parts, linesPerSlice, sources });
   const run = await TREE.runTree(HERE, { task, plan, lane, reviewLane, askWrite: resolveAsk(lane), askReview: resolveAsk(reviewLane) });
   const batchId = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
   const dir = path.join(HERE, '.atw', 'fanout', batchId);
@@ -3083,6 +3085,36 @@ async function cmdTree(args = [], R = RESULT) {
  * 为什么单独一个动词：它是整套体系里唯一「结论不由我们自己下」的入口。
  * 每天只收 N 次提交（默认 2）—— 稀缺不是为了省钱，是为了验「想交东西的人真的存在」。
  */
+// 2026-12-07 哈希链：给一次派活的产物盖章 / 校验。
+// 它不改判定、不改流程 —— 只让「这份结论文档」事后改不动，且外人不用信我就能验。
+async function cmdChain(args = [], R = RESULT) {
+  const a = args.slice();
+  const line = a.indexOf('--seal');
+  if (line >= 0) a.splice(line, 1);
+  const fl = a.indexOf('--force');
+  if (fl >= 0) a.splice(fl, 1);
+  const doSeal = line >= 0;
+  const force = fl >= 0;
+  const dir = a[0];
+  if (!dir) {
+    console.log('用法：atwo chain <批次目录> [--seal] [--force]');
+    console.log('  --seal   给这个批次的产物盖章（已盖过且完好就不动；链断了要 --force 重盖）');
+    console.log('  不给开关: 只校验，退出码 0 过 / 4 链断了 / 5 从没盖过章');
+    return EXIT.usage;
+  }
+  const abs = path.isAbsolute(dir) ? dir : path.join(HERE, dir);
+  if (!fs.existsSync(abs)) { console.log('没有这个目录：' + dir); return EXIT.precondition; }
+  if (doSeal) {
+    const s = sealChain(abs, { force });
+    console.log(s.already
+      ? '[chain] 已经盖过章，未改动 · 头 ' + String(s.head).slice(0, 12) + '…'
+      : '[chain] 盖章 · ' + s.entries + ' 个产物 · 头 ' + String(s.head).slice(0, 12) + '…');
+  }
+  const v = verifyChain(abs);
+  console.log(formatChain(v));
+  R.data = Object.assign(R.data || {}, { chain: v });
+  return v.ok ? EXIT.ok : (v.sealed ? EXIT.accept : EXIT.channel);
+}
 async function cmdExternal(args = [], R = RESULT) {
   const subs = ['run', 'show', 'list', 'ls'];
   const sub = (args.find((a) => subs.includes(String(a).toLowerCase())) || 'show').toLowerCase();
@@ -3368,7 +3400,7 @@ async function cmdDod(args = [], R = RESULT) {
 // 用 makeBuildVerb 收 ctx 注入，是为了让「合并判得对不对」能在不花钱的离线夹具里验。
 const buildVerb = makeBuildVerb({ EXIT, RESULT, HERE, die });
 
-const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, history: cmdHistory, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, orphans: cmdOrphans, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, tree: cmdTree, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
+const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, history: cmdHistory, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, orphans: cmdOrphans, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, chain: cmdChain, tree: cmdTree, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {

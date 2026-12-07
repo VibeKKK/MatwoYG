@@ -20,6 +20,7 @@ const argv = process.argv.slice(2);
 const takeOpt = (name) => { const i = argv.indexOf(name); if (i < 0) return null; const v = argv[i + 1]; argv.splice(i, 2); return v; };
 const depthMax = Math.max(1, Number(takeOpt('--depth') || 3));
 const parts = Math.max(1, Number(takeOpt('--parts') || 3));
+const linesPerSlice = Math.max(0, Number(takeOpt('--lines-per-slice') || 0));
 const lane = takeOpt('--lane') || 'deepseek';
 const reviewLane = takeOpt('--review-lane') || lane;
 const asJson = argv.includes('--json');
@@ -44,7 +45,7 @@ for (const rel of sourceFiles) {
   sources.push({ file: rel, text: fs.readFileSync(p, 'utf8') });
 }
 
-const plan = planTree({ task, depthMax, parts, sources });
+const plan = planTree({ task, depthMax, parts, linesPerSlice, sources });
 const run = await runTree(HERE, {
   task,
   plan,
