@@ -8,5 +8,16 @@
   "judge": "judge.cjs",
   "shape": 17,
   "drive": 0,
-  "note": "我们从零实现 17/17（含 zstd 压缩、WAL、变体覆盖语义、被锁时不抛）；空壳 2/17"
+  "note": "我们从零实现 17/17（含 zstd 压缩、WAL、变体覆盖语义、被锁时不抛）；空壳 2/17",
+  "mutation": {
+    "tool": "exp/mutate.mjs",
+    "measuredAt": "2026-12-07",
+    "killRate": 0,
+    "killed": 0,
+    "cases": 1,
+    "survivors": [
+      "bool-flip@L41"
+    ],
+    "note": "真盲区（未补）：headerValueEquals(null,null) 的相等语义上游 17 条测试没覆盖，本矿还没有 drive.cjs；补 drive 时应加「请求没带该头、存的也没有 → 命中」"
+  }
 }

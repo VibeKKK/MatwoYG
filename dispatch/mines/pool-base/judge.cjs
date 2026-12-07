@@ -19,4 +19,4 @@ if (!line) {
 }
 const j = JSON.parse(line)
 console.log(JSON.stringify({ tests: j.tests, passed: j.passed, failed: j.failed, failNames: j.failNames }))
-process.exit(j.tests > 0 && j.failed === 0 ? 0 : 4)
+process.exit(j.tests > 0 && j.failed === 0 ? 0 : 1)

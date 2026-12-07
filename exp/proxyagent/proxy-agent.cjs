@@ -8,6 +8,13 @@ const base = require('./dispatcher-base.js')
 const DispatcherBase = base.DispatcherBase || base.Dispatcher || (typeof base === 'function' ? base : null)
 const { InvalidArgumentError, ConnectTimeoutError } = require('../core/errors.js')
 
+function normHeaders (h) {
+  if (Array.isArray(h)) return h.slice()
+  if (h && typeof h === 'object') return Object.entries(h).flat()
+  // 字符串/数字这类非法输入一律当没有：Object.entries('zz') 会摊成 0:z 1:z，把垃圾发给上游
+  return []
+}
+
 function buildHeaders (headers) {
   if (Array.isArray(headers)) {
     const pair = {}
@@ -62,7 +69,7 @@ function tunnelDispatch (proxy, o, handler) {
       tlsSocket.on('error', (err) => { fail(err); finish() })
       tlsSocket.once('secureConnect', () => {
         try { handler.onConnect(ctx) } catch { /* 忽略 handler 内部错误 */ }
-        const hdrs = Array.isArray(o.headers) ? o.headers.slice() : Object.entries(o.headers || {}).flat()
+        const hdrs = normHeaders(o.headers)
         const hasHost = hdrs.some((h, i) => i % 2 === 0 && String(h).toLowerCase() === 'host')
         if (!hasHost) hdrs.push('host', host + (port === 443 ? '' : ':' + port))
         const body = o.body == null ? null : Buffer.isBuffer(o.body) ? o.body : Buffer.from(String(o.body))
@@ -162,7 +169,7 @@ class ProxyAgent extends DispatcherBase {
   }
 
   dispatch (opts, handler) {
-    const headers = Array.isArray(opts.headers) ? opts.headers.slice() : Object.entries(opts.headers || {}).flat()
+    const headers = normHeaders(opts.headers)
     const at = (n) => { for (let i = 0; i < headers.length; i += 2) if (String(headers[i]).toLowerCase() === n) return i; return -1 }
     const ensure = (n, v) => { if (at(n) === -1) headers.push(n, v) }
 

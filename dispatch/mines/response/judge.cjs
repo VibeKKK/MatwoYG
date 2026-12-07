@@ -76,5 +76,5 @@ run(cand).then(async (r) => {
   if (withDrive) { const d = driveExtra(cand); r.tests += d.tests; r.passed += d.passed; r.failed += d.failed; r.fail.push(...d.fail) }
   if (mode === 'json') console.log(JSON.stringify(r))
   else console.log(`response 判官：${r.passed}/${r.tests} 通过` + (r.fail.length ? '\n  ' + r.fail.join('\n  ') : ''))
-  process.exit(r.failed === 0 ? 0 : 4)
+  process.exit(r.failed === 0 ? 0 : 1)
 }).catch((e) => { console.error('判官自身出错：' + String(e && e.message)); process.exit(5) })

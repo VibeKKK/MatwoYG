@@ -25,5 +25,16 @@
   "stub": 0,
   "at": "2026-12-05T07:18:17.360Z",
   "by": "remeasure",
-  "judge": "judge.cjs"
+  "judge": "judge.cjs",
+  "mutation": {
+    "tool": "exp/mutate.mjs",
+    "measuredAt": "2026-12-07",
+    "killRate": 0,
+    "killed": 0,
+    "cases": 1,
+    "survivors": [
+      "and-or@L17"
+    ],
+    "note": "等价变体：stripIPv6Brackets 的首个判断里 typeof!==\"string\" 与 length<2 互斥于同一分支，改成 && 行为不变"
+  }
 }

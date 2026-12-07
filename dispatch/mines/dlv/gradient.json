@@ -25,5 +25,16 @@
   "measuredAt": "2026-12-05",
   "note": "16 = 上游 4 + 驱动 12。驱动钉的是上游没覆盖的边界：null / false / 0 / 空串都不回落默认值、中间层缺失不抛、key 为 null 也抛 TypeError（上游测试只钉 undefined）、数组路径里的数字索引、不改原对象。空壳那 1 分来自「key 为 null 抛 TypeError」——空壳整体 throw，恰好也算抛。二元判官不细分，这一分如实记。",
   "at": "2026-12-05T08:32:18.862Z",
-  "by": "remeasure"
+  "by": "remeasure",
+  "mutation": {
+    "tool": "exp/mutate.mjs",
+    "measuredAt": "2026-12-07",
+    "killRate": 0,
+    "killed": 0,
+    "cases": 1,
+    "survivors": [
+      "and-or@L6"
+    ],
+    "note": "等价变体：`||`→`&&` 后异常改由遍历抛出，类型仍是 TypeError 且同样未触碰 obj；已用 Proxy 断言「参数校验在碰 obj 之前」把这条锁进契约"
+  }
 }

@@ -6,14 +6,20 @@ const path = require('node:path')
 const ROOT = path.resolve(__dirname, '..', '..', '..')
 const NL = String.fromCharCode(10)
 const cand = path.resolve(process.argv[2] || '')
+// 默认口径：跑我们自己的驱动（不联网、能给出结论）。
+// 上游那 43 条里 39 条要真起代理服务器，本机挂死 —— 只有显式 --upstream 才跑，
+// 否则「环境不具备」会被误记成「判官红」，等于用环境给人打分。
 const driveOnly = process.argv.includes('--drive-only')
-const withDrive = driveOnly || process.argv.includes('--drive')
+const withDrive = driveOnly || !process.argv.includes('--no-drive')
+const withUpstream = process.argv.includes('--upstream') && !driveOnly
 
-const r = driveOnly ? { stdout: JSON.stringify({ tests: 0, passed: 0, failed: 0, failNames: [] }) } : cp.spawnSync(process.execPath, [path.join(ROOT, 'exp', 'sandbox-full.mjs'), '--copy',
+const r = withUpstream ? cp.spawnSync(process.execPath, [path.join(ROOT, 'exp', 'sandbox-full.mjs'), '--copy',
   '--target', 'lib/dispatcher/proxy-agent.js', '--test', 'test/proxy-agent.js', '--cand', cand],
   { cwd: ROOT, encoding: 'utf8', timeout: 900000 })
+  : { stdout: JSON.stringify({ tests: 0, passed: 0, failed: 0, failNames: [] }), stderr: '' }
 const line = String((r.stdout || '') + NL + (r.stderr || '')).split(NL).filter((s) => s.trim().startsWith('{')).pop()
 if (!line) { console.log(JSON.stringify({ tests: 0, passed: 0, failed: 0, failNames: ['判官没给出 JSON：' + String(r.stderr || '').slice(0, 120)] })); process.exit(4) }
+if (!withUpstream) { r.stdout = JSON.stringify({ tests: 0, passed: 0, failed: 0, failNames: [] }) }
 const j = JSON.parse(line)
 
 let tests = Number(j.tests) || 0
@@ -43,7 +49,10 @@ if (withDrive) {
   }
 }
 
-if (process.argv.includes("--real")) {
+// 2026-12-07 起真链路默认开：证书已内嵌（不依赖 openssl），4 条隧道断言是唯一能看见 CONNECT 的眼。
+// 关掉用法：--no-real。变异审计证明不开时 tunnel 那 100 行无人看（4 个变异体全存活）。
+const withReal = driveOnly || !process.argv.includes("--no-real")
+if (withReal) {
   const rr = cp.spawnSync(process.execPath, [path.join(ROOT, "exp", "proxyagent", "run-drive-real.cjs"), cand],
     { cwd: ROOT, encoding: "utf8", timeout: 420000 })
   const rout = String(rr.stdout || "")
@@ -65,4 +74,4 @@ if (process.argv.includes("--real")) {
 // 缺汇总行兜底（缺汇总行兜底）：有 ✖ 名单就按条数记全红，不记成 tests:0
 if ((Number(j.tests) || 0) === 0 && Array.isArray(j.failNames) && j.failNames.length) { tests += j.failNames.length; failed += j.failNames.length; passed = Math.max(0, passed - j.failNames.length) }
 console.log(JSON.stringify({ tests, passed, failed, failNames: failNames.slice(0, 8) }))
-process.exit(tests > 0 && failed === 0 ? 0 : 4)
+process.exit(tests > 0 && failed === 0 ? 0 : 1)

@@ -50,6 +50,7 @@ const FROZEN = [
   'selftest', // 2026-12-05 补登：lib/cli-spec.mjs:538 已有定义（自查通道健康），对端加的
   'history', // 2026-12-05 补登：对端加的（列账本历史）—— 规矩仍是「谁加谁登记」
   'orphans', // 2026-12-05 补登：对端新增（找没人引用的模块），lib/cli-spec.mjs 已定义
+  'tree', // 2026-12-07 补登：对端 14d64c8 feat(tree) 新增（树形态第二版），属契约变更
   'should', 'signin', 'realbatch', 'dispatch', 'snapshot', 'spot', 'stage', 'state', 'stop', 'tail', 'tourney', 'triage', 'try',
 ];
 

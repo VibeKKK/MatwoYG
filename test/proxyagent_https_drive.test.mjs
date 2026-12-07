@@ -1,6 +1,6 @@
 // 真链路尺子的回归闸：本地 net 假代理 + 真 TLS 源站（openssl 现签自签证书）。
 // 钉四件：
-//   ① 我们的实现走 CONNECT→TLS 能真拿到源站正文（13/13，PA_OURS_ONLY=1）
+//   ① 我们的实现走 CONNECT→TLS 能真拿到源站正文（19/19，PA_OURS_ONLY=1）
 //   ② 上游 undici 在**共同 8 条**上满分（不许用「只有本实现成立」的断言把别人判死）
 //   ③ 代理凭据不许泄漏进隧道（这条是真踩出来的：dispatch 把 proxy-authorization 塞进了请求头）
 //   ④ 空壳拿不到分
@@ -23,16 +23,16 @@ function run (cand, extraEnv = {}) {
   return { code: r.status, pass: m ? Number(m[1]) : -1, fail: m ? Number(m[2]) : -1, out }
 }
 
-test('我们的实现：真隧道 13/13（含 4 条仅本实现成立的断言）', () => {
+test('我们的实现：真隧道 19/19（含 5 条仅本实现成立的断言）', () => {
   const r = run('exp/proxyagent/proxy-agent.cjs', { PA_OURS_ONLY: '1' })
   assert.equal(r.fail, 0, r.out.slice(-500))
-  assert.equal(r.pass, 13, r.out.slice(-500))
+  assert.equal(r.pass, 19, r.out.slice(-500))
 })
 
-test('上游 undici：共同 8 条满分 —— 尺子不能在别人身上红', () => {
+test('上游 undici：共同 12 条满分 —— 尺子不能在别人身上红', () => {
   const r = run('_external/undici/lib/dispatcher/proxy-agent.js')
   assert.equal(r.fail, 0, r.out.slice(-500))
-  assert.equal(r.pass, 8, r.out.slice(-500))
+  assert.equal(r.pass, 12, r.out.slice(-500))
 })
 
 test('代理凭据不出现在隧道内请求里', () => {

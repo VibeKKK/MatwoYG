@@ -45,4 +45,4 @@ const target = process.argv[2] || path.join(MINE, 'stub');
 const res = run(path.resolve(target));
 if (res.error) { console.log(JSON.stringify({ passed: 0, total: 0, fail: [], error: res.error, detail: res.detail })); process.exit(5); }
 console.log(JSON.stringify(res));
-process.exit(res.passed === res.total && res.total > 0 ? 0 : 4);
+process.exit(res.passed === res.total && res.total > 0 ? 0 : 1);

@@ -42,7 +42,7 @@ function main () {
       if (line.indexOf('\u2716') >= 0 || line.indexOf('not ok') >= 0) failNames.push(line.trim().slice(0, 120))
     }
     // tests 在 --drive 并入之后再算
-    const withDrive = process.argv.includes('--drive')
+    const withDrive = !process.argv.includes('--no-drive')
     if (withDrive) {
       const d = driveExtra(cand)
       passed += d.passed
@@ -51,7 +51,7 @@ function main () {
     }
     const tests = passed + failed
     console.log(JSON.stringify({ tests, passed, failed, failNames }))
-    process.exit(tests > 0 && failed === 0 ? 0 : 4)
+    process.exit(tests > 0 && failed === 0 ? 0 : 1)
   } finally {
     try { fs.rmSync(tmp, { recursive: true, force: true }) } catch (e) {}
   }

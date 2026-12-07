@@ -27,5 +27,17 @@
     "ours": "本机跑不起来",
     "note": "39 条要真起代理服务器；sandbox-full 601s 只给出 8 条顶层 ✖、无汇总行，judge 记全红不记成通过"
   },
-  "measuredAt": "2026-12-05"
+  "measuredAt": "2026-12-05",
+  "mutation": {
+    "tool": "exp/mutate.mjs",
+    "measuredAt": "2026-12-07",
+    "killRate": 0.333,
+    "killed": 1,
+    "cases": 3,
+    "survivors": [
+      "bool-flip@L50",
+      "boundary@L107"
+    ],
+    "note": "两个存活已论证为等价：L50 的 finished 标志只防重复 resolve，翻转后仍 resolve（无外部可观测差异）；L107 的 content-length 边界落在 TLS 桩上时连接随后关闭，onResponseEnd 由 close 路径补发。真链路隧道已由 drive-real 16 条覆盖（含 headers 数组逐对发出、字符串 headers 被忽略两条，2026-12-07 由变异审计逼出）"
+  }
 }

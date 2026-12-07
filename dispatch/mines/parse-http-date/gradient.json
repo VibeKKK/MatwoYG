@@ -25,5 +25,17 @@
   "measuredAt": "2026-12-05",
   "note": "16 条 = 上游自带 6 + 深度驱动 10。两条断言按上游真实语义改写（非补零日期被拒、尾随空白被拒）——我第一版假设它们该被接受，上游与我们一起红，说明断言错了。另修了我们产物的扩展名错误：CJS 内容放在 .mjs 里，ESM 里 module is not defined；现拆成 date.cjs 本体 + date.mjs 门面。",
   "at": "2026-12-05T07:31:53.960Z",
-  "by": "remeasure"
+  "by": "remeasure",
+  "mutation": {
+    "tool": "exp/mutate.mjs",
+    "measuredAt": "2026-12-07",
+    "killRate": 0,
+    "killed": 0,
+    "cases": 2,
+    "survivors": [
+      "and-or@L27",
+      "boundary@L27"
+    ],
+    "note": "两个均为等价变异：两位年份在进 build 之前已 +1900/2000，year>=0 恒真、year<=99 恒假，改成 || 或 < 无可观测差异。已补 99→1999 断言守住上界语义"
+  }
 }

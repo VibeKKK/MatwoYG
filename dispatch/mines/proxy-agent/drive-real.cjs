@@ -8,6 +8,10 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
+// 本驱动用的是内嵌自签证书的桩源站，必须放行校验 —— 否则连自己的桩都连不上，
+// 隧道断言全变成「self-signed certificate」而不是「代码错了」。
+process.env.PA_INSECURE = process.env.PA_INSECURE || '1'
+
 const PA = require('./lib/dispatcher/proxy-agent.js')
 const Agent = PA.ProxyAgent || PA
 
@@ -48,7 +52,7 @@ function startTlsBackend () {
 }
 function startFakeProxy (tlsPort) {
   return new Promise((resolve) => {
-    const seen = { forward: [], connect: [], hits: 0, tunnelRaw: '' }
+    const seen = { forward: [], heads: [], connect: [], hits: 0, tunnelRaw: '' }
     const srv = net.createServer((socket) => {
       dbg('client connected')
       let buf = ''
@@ -78,6 +82,7 @@ function startFakeProxy (tlsPort) {
             return
           }
           seen.forward.push(first.trim())
+          ;(seen.heads = seen.heads || []).push(head.toString('latin1'))
           const body = 'hi'
           socket.write('HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: ' + body.length + '\r\n\r\n' + body)
         }
@@ -88,7 +93,7 @@ function startFakeProxy (tlsPort) {
   })
 }
 
-function request (agent, url, ms = 6000) {
+function request (agent, url, ms = 6000, headers = []) {
   return new Promise((resolve, reject) => {
     const events = { status: null, chunks: [], ended: false }
     const guard = setTimeout(() => reject(new Error('timeout: status=' + events.status + ' chunks=' + events.chunks.length)), ms)
@@ -102,12 +107,20 @@ function request (agent, url, ms = 6000) {
       onResponseError (_c, err) { dbg('onResponseError ' + (err && err.message)); done(reject)(err) },
     }
     try {
-      agent.dispatch({ origin: url.origin, path: url.pathname, method: 'GET', headers: [] }, handler)
+      agent.dispatch({ origin: url.origin, path: url.pathname, method: 'GET', headers }, handler)
     } catch (e) { clearTimeout(guard); reject(e) }
   })
 }
 
 async function main () {
+  // 只在本实现成立的断言（上游走 this[kClient].connect 另一条路径，不能用我的尺子判死它）
+  const OURS_ONLY = process.env.PA_OURS_ONLY === '1'
+  const extra = []
+  const okOurs = (name, cond, note) => {
+    if (OURS_ONLY) ok(name, cond, note)
+    else { extra.push((cond ? 'ok ' : 'NO ') + name); console.log('  ·（仅本实现）' + (cond ? 'ok ' : 'NO ') + (note === undefined ? '' : JSON.stringify(note))) }
+  }
+
   const backend = await startTlsBackend()
   const { srv, port, seen } = await startFakeProxy(backend.port)
   const uri = 'http://127.0.0.1:' + port
@@ -130,6 +143,26 @@ async function main () {
   ok('同 agent 第二次请求也成', !!ev2 && ev2.status === 200)
   ok('复用代理连接（只多一次请求，不重建连接）', seen.hits === before + 1, { before, after: seen.hits })
 
+  // A2) 数组形态的 headers 必须逐对发出、且不许错位。
+  // 变异审计发现：以前只传空数组 headers: []，循环体一次都没进，buildHeaders 的 i+=2 改 i+=1 也照样全绿。
+  const lastHead = () => String((seen.heads || []).slice(-1)[0] || '')
+  let evArr = null
+  try { evArr = await request(a, new URL('http://example.test/h'), 6000, ['x-a', '1', 'x-b', '2']) } catch (e) { evArr = null }
+  ok('数组形态 headers 请求成功', !!evArr && evArr.status === 200)
+  // 用切行比较而不是正则：正则在产物里容易被转义吞掉（这一行曾因此 SyntaxError）。
+  const CRLF = String.fromCharCode(13, 10)
+  const headerLines = () => lastHead().split(CRLF)
+  const hasHeader = (name, value) => headerLines().some((l) => l.toLowerCase() === (name + ': ' + value).toLowerCase())
+  ok('数组形态 headers 逐对发出（x-a: 1）', hasHeader('x-a', '1'), headerLines().slice(0, 8))
+  ok('数组形态 headers 不错位（x-b: 2）', hasHeader('x-b', '2'), headerLines().slice(0, 8))
+
+  // A3) 既不是数组也不是对象的 headers 必须被忽略（否则 {...'zz'} 会摊成 0:z 1:z）
+  let evStr = null
+  try { evStr = await request(a, new URL('http://example.test/s'), 6000, 'zz') } catch (e) { evStr = null }
+  ok('字符串 headers 请求成功（不抛）', !!evStr && evStr.status === 200)
+  // 上游 undici 会把字符串 headers 摊成 0:z 1:z（实测），所以这条只算本实现的改进，不用它判红别人。
+  okOurs('字符串 headers 被忽略（没有 0: z）', !hasHeader('0', 'z'), headerLines().slice(0, 8))
+
   await a.close()
   let afterClose = null
   try { await request(a, new URL('http://example.test/z'), 3000) } catch (e) { afterClose = e }
@@ -139,12 +172,6 @@ async function main () {
   // 注意：最后四条只有「按 CONNECT→TLS 自己实现」的候选才成立；上游 undici 的代理 agent
   // 走的是 this[kClient].connect 路径（与本沙箱的 client 包装不同构），在本驱动下不适用。
   // 所以它们只在 PA_OURS_ONLY=1 时计入分数，否则只打印、不参与判定（不许用我的尺子量死别人）。
-  const OURS_ONLY = process.env.PA_OURS_ONLY === '1'
-  const extra = []
-  const okOurs = (name, cond, note) => {
-    if (OURS_ONLY) ok(name, cond, note)
-    else { extra.push((cond ? 'ok ' : 'NO ') + name); console.log('  ·（仅本实现）' + (cond ? 'ok ' : 'NO ') + (note === undefined ? '' : JSON.stringify(note))) }
-  }
   const b = new Agent({ uri, token: 'sekret' })
   let tlsEv = null
   let tlsErr = null
@@ -152,6 +179,7 @@ async function main () {
   okOurs('https 目标先发 CONNECT（host:port 是目标站，不是代理）',
     seen.connect.includes('CONNECT secure.test:443 HTTP/1.1'), seen.connect)
   okOurs('隧道打通后从 TLS 源站拿到 200', !!tlsEv && tlsEv.status === 200, tlsEv ? tlsEv.status : String(tlsErr && tlsErr.message))
+  okOurs('隧道响应正常结束（必须收到 onResponseEnd）', !!tlsEv && tlsEv.ended === true, tlsEv && { status: tlsEv.status, ended: tlsEv.ended })
   okOurs('隧道里拿到源站正文 tls-ok', !!tlsEv && Buffer.concat(tlsEv.chunks).toString() === 'tls-ok',
     tlsEv && Buffer.concat(tlsEv.chunks).toString())
   okOurs('隧道内的请求行是 origin-form（不带 http://）',

@@ -46,4 +46,4 @@ if (res.error) {
   process.exit(5);
 }
 console.log(JSON.stringify(res));
-process.exit(res.passed === res.total && res.total > 0 ? 0 : 4);
+process.exit(res.passed === res.total && res.total > 0 ? 0 : 1);

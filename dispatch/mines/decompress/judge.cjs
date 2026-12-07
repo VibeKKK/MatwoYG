@@ -83,7 +83,7 @@ async function run (cand) {
 }
 
 // --drive 追加 9 条深度断言（多重编码/头处理/边界/分块/maxSize），先在上游跑绿才算真契约
-const withDrive = process.argv.includes("--drive")
+const withDrive = !process.argv.includes("--no-drive")
 async function driveExtra (cand) {
   const r = require("node:child_process").spawnSync(process.execPath, [path.join(HERE, "drive.cjs"), cand], { encoding: "utf8", timeout: 180000 })
   const out = String(r.stdout || "")
@@ -102,7 +102,7 @@ run(cand).then(async (r) => {
   if (withDrive) { const d = await driveExtra(cand); r.tests += d.tests; r.passed += d.passed; r.failed += d.failed; r.fail.push(...d.fail) }
   if (mode === 'json') console.log(JSON.stringify(r))
   else console.log(`decompress 判官：${r.passed}/${r.tests} 通过` + (r.fail.length ? '\n  ' + r.fail.join('\n  ') : ''))
-  process.exit(r.failed === 0 ? 0 : 4)
+  process.exit(r.failed === 0 ? 0 : 1)
 }).catch((e) => {
   console.error('判官自身出错：' + String(e && e.message))
   process.exit(5)

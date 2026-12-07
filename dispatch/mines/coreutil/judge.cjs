@@ -41,6 +41,6 @@ if (require.main === module) {
   const r = run(target);
   console.log(JSON.stringify(r));
   if (r.error) process.exit(5);
-  process.exit(r.failed ? 4 : 0);
+  process.exit(r.failed ? 1 : 0);
 }
 module.exports = { run };

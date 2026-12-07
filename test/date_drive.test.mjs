@@ -1,4 +1,4 @@
-// 深度驱动自证：10 条边界断言先在上游实现上全绿，才算测的是真契约。
+// 深度驱动自证：11 条边界断言先在上游实现上全绿，才算测的是真契约。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -19,13 +19,13 @@ function run (cand) {
   return { pass: m ? Number(m[1]) : -1, fail: m ? Number(m[2]) : -1, out }
 }
 
-test('深度驱动在上游实现上 10/10（尺子自身可信）', () => {
+test('深度驱动在上游实现上 11/11（尺子自身可信）', () => {
   const r = run(UPSTREAM)
   assert.equal(r.fail, 0, '上游不该红：\n' + r.out)
-  assert.equal(r.pass, 10)
+  assert.equal(r.pass, 11)
 })
 
-test('我们 10/10（CJS 本体与 ESM 门面都要能加载）', () => {
+test('我们 11/11（CJS 本体与 ESM 门面都要能加载）', () => {
   const a = run(OURS_CJS)
   assert.equal(a.fail, 0, a.out)
   const b = run(OURS_ESM)

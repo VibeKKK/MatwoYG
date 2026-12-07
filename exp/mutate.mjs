@@ -71,11 +71,16 @@ function runJudge (judge, cand, baseScore) {
   const r = spawnSync(process.execPath, [judge, cand], { encoding: 'utf8', timeout: 120_000, cwd: ROOT });
   const out = (r.stdout || '') + (r.stderr || '');
   if (r.error || r.status === null) return { verdict: 'unknown', why: 'timeout/error', out };
-  // 判官自己的「跑不起来」约定：exit 4 或显式说跑不起来
-  if (r.status === 4 || /跑不起来|没吐出 JSON/.test(out)) return { verdict: 'unknown', why: 'judge-unavailable', out };
+  // 2026-12-07 起判官退出码是契约（见 test/judge_exit_code.test.mjs）：
+  //   0 = 全过（存活）· 1 = 候选失败（杀死）· 4 = 量不了（unknown）· 5 = 判官自身错
+  // 不再按「跑不起来」这类文案判 unknown —— 变异体把驱动打崩时判官也会这么讲，那是抓到了。
+  if (r.status === 4 || r.status === 5) return { verdict: 'unknown', why: 'judge-exit-' + r.status, out };
   const sc = parseScore(out);
-  if (sc && baseScore) return { verdict: sc.passed < baseScore.passed ? 'killed' : 'alive', out, why: 'by-score ' + sc.passed + '<' + baseScore.passed };
-  return { verdict: r.status === 0 ? 'alive' : 'killed', out };
+  if (sc && baseScore) {
+    const killed = sc.passed < baseScore.passed;
+    return { verdict: killed ? 'killed' : 'alive', out, why: 'by-score ' + sc.passed + '<' + baseScore.passed + ' exit=' + r.status };
+  }
+  return { verdict: r.status === 0 ? 'alive' : 'killed', out, why: 'by-exit ' + r.status };
 }
 
 export function audit ({ impl, judge, maxMutants = 12 }) {

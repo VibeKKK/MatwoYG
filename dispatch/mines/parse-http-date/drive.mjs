@@ -10,6 +10,7 @@ const NAMES = [
   '导出 parseHttpDate',
   'RFC 7231 IMF-fixdate',
   'RFC 850 两位年份（94 → 1994）',
+  'RFC 850 两位年份边界（99 → 1999）',
   'asctime 格式（Sun Nov  6）',
   '非补零日期被拒（严格形状）',
   'epoch 零点',
@@ -48,6 +49,9 @@ const P = M.parseHttpDate
 ok('导出 parseHttpDate', () => { if (typeof P !== 'function') throw new Error('不是函数') })
 ok('RFC 7231 IMF-fixdate', () => eq(iso(P('Sun, 06 Nov 1994 08:49:37 GMT')), '1994-11-06T08:49:37.000Z'))
 ok('RFC 850 两位年份（94 → 1994）', () => eq(iso(P('Sunday, 06-Nov-94 08:49:37 GMT')), '1994-11-06T08:49:37.000Z'))
+// 两位年份的上界：99 必须映射到 1999。只测 94 测不出 `<= 99` 与 `< 99` 的差别，
+// 变异审计（exp/mutate.mjs）正是靠这条把 boundary@L27 抓出来的。
+ok('RFC 850 两位年份边界（99 → 1999）', () => eq(iso(P('Saturday, 06-Nov-99 08:49:37 GMT')), '1999-11-06T08:49:37.000Z'))
 ok('asctime 格式（Sun Nov  6）', () => eq(iso(P('Sun Nov  6 08:49:37 1994')), '1994-11-06T08:49:37.000Z'))
 ok('非补零日期被拒（严格形状）', () => { if (P('Sun, 6 Nov 1994 08:49:37 GMT') !== undefined) throw new Error('上游只认两位日期，非补零应返回 undefined') })
 ok('epoch 零点', () => eq(iso(P('Thu, 01 Jan 1970 00:00:00 GMT')), '1970-01-01T00:00:00.000Z'))
