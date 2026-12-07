@@ -17,6 +17,7 @@ import * as BAZAAR from './lib/bazaar.mjs';
 import * as ECON from './lib/economy.mjs';
 import { readVital, bellyOf, currentRound, makeWorld } from './lib/world.mjs';
 import { EXIT } from './lib/cli-spec.mjs';
+import { checkFile, formatCheck } from './lib/fold-check.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -30,7 +31,24 @@ const verb = argv[0] && !argv[0].startsWith('--') ? argv[0] : 'status';
 
 makeWorld(ROOT);
 
-if (verb === 'verify') {
+if (verb === 'fold') {
+  // owta 借 atwo 的折叠核验：把一份文本里「文件:行 + 原文片段」逐字核对一遍（0 次模型调用）。
+  // 三态硬分开 —— 没有可核引文是 unknown（exit 5），不是 pass，也不是 fail。
+  const target = argv[1] && !argv[1].startsWith('--') ? argv[1] : flag('file', '');
+  if (!target) {
+    console.log('用法：node matwoyg.mjs fold <文件> [--json]');
+    console.log('  核的是文本里的「文件:行 —— 原文片段」；没给位置就是判不了，不是过。');
+    process.exitCode = EXIT.USAGE;
+  } else {
+    // 引用按当前目录（=仓库根）解；ROOT 是 owta 自己，兜底用。
+    const r = checkFile(process.cwd(), target);
+    // 三种结果三种退出码：过 0 / 判不了 5（量不出，不是不行）/ 不过 4（核不过）。
+    const code = r.state === 'pass' ? EXIT.OK : (r.state === 'unknown' ? EXIT.UNREACH : EXIT.REFUSED);
+    if (asJson) console.log(JSON.stringify(r, null, 2));
+    else console.log(formatCheck(r));
+    process.exitCode = code;
+  }
+} else if (verb === 'verify') {
   const v = GROUND.verify(ROOT);
   const h = GROUND.head(ROOT);
   if (asJson) { console.log(JSON.stringify({ ok: v.ok, exit: v.ok ? 0 : EXIT.INTERNAL, ...v, head: h.sig }, null, 2)); process.exitCode = v.ok ? 0 : EXIT.INTERNAL; }
