@@ -10,6 +10,7 @@
  * 老命令一个都没删，全部还能用：atwo raw <原命令> 直接转过去。
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { planGc, applyGc, formatGcPlan } from './lib/worktree-gc.mjs';
 import { attestFiles, auditAttestations, formatAudit, appendAttestation, readAttestations } from './lib/accept-attest.mjs';
 import { signinAll, formatSignin } from './signin/index.mjs';
 import { checkDrifts, formatDrifts } from './lib/drift.mjs';
@@ -2062,6 +2063,26 @@ async function cmdShould(args) {
  * 钩子：把闸门装成「不跑就提不上去」。
  * 全仓没有 CI，闸门靠人记得敲 —— 而「记得敲」不成立，所以让 git 自己调。
  */
+async function cmdWorktree(args) {
+  const sub = args.find((a) => !a.startsWith('--')) || '';
+  if (sub !== 'gc') {
+    console.error('用法：atwo worktree gc [--apply] [--age-hours 24] [--keep a,b]');
+    return EXIT.usage;
+  }
+  const apply = args.includes('--apply');
+  const ageArg = args[args.indexOf('--age-hours') + 1];
+  const maxAgeHours = Number(ageArg) > 0 ? Number(ageArg) : 24;
+  const keepArg = args[args.indexOf('--keep') + 1];
+  const keep = args.includes('--keep') && keepArg && !keepArg.startsWith('--') ? keepArg.split(',').filter(Boolean) : [];
+
+  const plan = planGc(process.cwd(), { maxAgeHours, keep, cwd: process.cwd() });
+  if (!apply) { console.log(formatGcPlan(plan)); return plan.ok ? EXIT.ok : EXIT.precondition; }
+
+  const applied = applyGc(process.cwd(), plan);
+  console.log(formatGcPlan(plan, { applied }));
+  try { appendLog({ kind: 'io', taskId: 'gc:worktree', note: `prune ${applied.pruned} · 删 ${applied.removed.length} · 失败 ${applied.failed.length}`, ok: applied.ok }); } catch {}
+  return applied.ok ? EXIT.ok : EXIT.internal;
+}
 async function cmdHooks(args) {
   const sub = String(args[0] || '').toLowerCase();
   if (sub === 'install') {
@@ -3413,7 +3434,7 @@ async function cmdDod(args = [], R = RESULT) {
 // 用 makeBuildVerb 收 ctx 注入，是为了让「合并判得对不对」能在不花钱的离线夹具里验。
 const buildVerb = makeBuildVerb({ EXIT, RESULT, HERE, die });
 
-const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, history: cmdHistory, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, orphans: cmdOrphans, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, chain: cmdChain, manifest: cmdManifest, tree: cmdTree, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
+const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, history: cmdHistory, gate: cmdGate, hooks: cmdHooks, worktree: cmdWorktree, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, orphans: cmdOrphans, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, chain: cmdChain, manifest: cmdManifest, tree: cmdTree, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {
