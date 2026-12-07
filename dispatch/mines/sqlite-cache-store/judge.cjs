@@ -27,13 +27,15 @@ function fail (why, total) {
 const artifact = process.argv[2]
 if (!artifact || !fs.existsSync(artifact)) fail('候选文件不存在')
 
-// --drive 追加 17 条边界断言（单条上限的「等于算过」/ Vary 双记录 / 过期 / isFull 复位 / delete 校验）
-const DRIVE = process.argv.includes('--drive')
+// --drive 追加 11 条边界断言（headerValueEquals(null,null) / null 不是通配符 / Vary 双记录 / 覆盖语义 / 非法入参）
+// 这 11 条是变异审计 2026-12-07 指出的唯一真盲区：上游 17 条没覆盖「存的时候没有、请求也没有」的相等语义。
+const DRIVE_CASES = 11
+const DRIVE = fs.existsSync(path.join(HERE, 'drive.cjs')) && !process.argv.includes('--no-drive')
 function driveExtra (cand) {
   const r = spawnSync(process.execPath, [path.join(HERE, 'drive.cjs'), path.resolve(cand)], { encoding: 'utf8', timeout: TIMEOUT })
   const out = String(r.stdout || '')
   const m = out.match(/(\d+) 通过 \/ (\d+) 失败/)
-  if (!m) return { pass: 0, fail: 17, names: ['深度驱动没跑起来：' + String(r.stderr || out).slice(0, 120)] }
+  if (!m) return { pass: 0, fail: DRIVE_CASES, names: ['深度驱动没跑起来：' + String(r.stderr || out).slice(0, 120)] }
   const names = out.split('\n').filter((l) => l.startsWith('FAIL')).map((l) => l.trim().slice(0, 90))
   return { pass: Number(m[1]), fail: Number(m[2]), names }
 }
@@ -71,11 +73,14 @@ try {
     return
   }
   const d = driveExtra(artifact)
+  // 驱动中途抛异常时会少报条数（只报「异常前通过的 + 1 条异常」），分母必须补回 DRIVE_CASES，
+  // 否则空壳反而显得「分母小、比例高」——分母不可信就等于放水。
+  const dTotal = Math.max(d.pass + d.fail, DRIVE_CASES)
   console.log(JSON.stringify({
     passed: passed + d.pass,
-    total: passed + failed + d.pass + d.fail,
+    total: passed + failed + dTotal,
     fail: names.concat(d.names).slice(0, 14),
-    detail: { shape: passed, shapeFail: failed, drive: d.pass, driveFail: d.fail, exit: r.status }
+    detail: { shape: passed, shapeFail: failed, drive: d.pass, driveFail: dTotal - d.pass, exit: r.status }
   }))
 } finally {
   if (!keep) { try { fs.rmSync(sandbox, { recursive: true, force: true }) } catch {} }

@@ -1,23 +1,21 @@
 {
   "ref": 17,
-  "total": 17,
-  "stub": 2,
-  "ours": 17,
-  "at": "2026-12-05T09:40:00.000Z",
+  "total": 28,
+  "stub": 3,
+  "ours": 28,
+  "at": "2026-12-07T07:12:00.000Z",
   "by": "manual",
   "judge": "judge.cjs",
   "shape": 17,
-  "drive": 0,
-  "note": "我们从零实现 17/17（含 zstd 压缩、WAL、变体覆盖语义、被锁时不抛）；空壳 2/17",
+  "drive": 11,
+  "note": "17 条上游形状分 + 11 条深度驱动（2026-12-07 补）：我们从零实现 28/28（含 zstd 压缩、WAL、变体覆盖语义、被锁时不抛、headerValueEquals(null,null) 相等语义、null 不是通配符）；空壳 3/28。分母按 DRIVE_CASES 补齐——驱动中途抛异常时不许把分母缩水。",
   "mutation": {
     "tool": "exp/mutate.mjs",
     "measuredAt": "2026-12-07",
-    "killRate": 0,
-    "killed": 0,
-    "cases": 1,
-    "survivors": [
-      "bool-flip@L41"
-    ],
-    "note": "真盲区（未补）：headerValueEquals(null,null) 的相等语义上游 17 条测试没覆盖，本矿还没有 drive.cjs；补 drive 时应加「请求没带该头、存的也没有 → 命中」"
+    "killRate": 1,
+    "killed": 2,
+    "cases": 2,
+    "survivors": [],
+    "note": "补 drive 前 bool-flip@L41（headerValueEquals(null,null)）是唯一真盲区，killRate 0/1；补 drive 后 2/2 全杀。"
   }
 }
