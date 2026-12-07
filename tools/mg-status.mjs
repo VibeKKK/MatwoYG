@@ -137,8 +137,29 @@ function readOwta() {
   const rows = fs.readFileSync(p, 'utf8').split('\n').filter((l) => l.trim().startsWith('| 20'));
   if (!rows.length) return { state: 'none', detail: '编年史里没有记录' };
   const c = rows[rows.length - 1].split('|').map((s) => s.trim());
+  const readJsonl = (rel) => {
+    const f = path.join(REPO, rel);
+    if (!fs.existsSync(f)) return null;
+    return fs.readFileSync(f, 'utf8').split('\n').filter(Boolean)
+      .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  };
+  const mines = readJsonl(path.join('dispatch', 'mines-ledger.jsonl'));
+  const smelt = readJsonl(path.join('quarry', 'work', 'ledger.jsonl'));
+  const minesTotal = mines ? mines.length : null;
+  const minesFull = mines ? mines.filter((r) => Number(r.ascend) >= 1).length : null;
+  const smelts = smelt ? smelt.filter((r) => r.kind === 'smelt' && r.ok === true).length : null;
+  const lastMine = mines && mines.length ? mines[mines.length - 1].at : null;
+  const toMs = (s) => {
+    const t = Date.parse(s || '');
+    if (Number.isFinite(t)) return t;
+    const m = String(s || '').match(/^(\d{4}-\d\d-\d\d)[T ](\d\d)-(\d\d)-(\d\d)$/);
+    return m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}`) : NaN;
+  };
+  const chronMs = toMs(c[1]);
+  const mineMs = toMs(lastMine);
+  const at = Number.isFinite(mineMs) && (!Number.isFinite(chronMs) || mineMs > chronMs) ? lastMine : c[1];
   // | 时间 | 题目 | 起点 → 终点 | 达到需求 | 代/份 | 档案 |
-  return { state: 'ok', at: c[1], title: c[2], gain: c[3], reached: c[4], generations: c[5], runs: rows.length };
+  return { state: 'ok', at, title: c[2], gain: c[3], reached: c[4], generations: c[5], runs: rows.length, minesTotal, minesFull, smelts };
 }
 
 function readNightly() {
@@ -228,8 +249,13 @@ const fmtIso = (s) => {
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? '' : localStamp(d);
 };
-// owta 编年史的时间是 `2026-11-28T04-53-47`（连字符当冒号），转成人看的
-const fmtOwta = (s) => String(s).replace('T', ' ').replace(/^(\d{4}-\d\d-\d\d) (\d\d)-(\d\d)-\d\d$/, '$1 $2:$3');
+// owta 编年史的时间是 `2026-11-28T04-53-47`（连字符当冒号）；矿账是标准 ISO，两种都认
+const fmtOwta = (s) => {
+  const str = String(s);
+  if (/T\d\d-\d\d-\d\d$/.test(str)) return str.replace('T', ' ').replace(/^(\d{4}-\d\d-\d\d) (\d\d)-(\d\d)-\d\d$/, '$1 $2:$3');
+  const d = new Date(str);
+  return Number.isNaN(d.getTime()) ? str : localStamp(d);
+};
 
 const L = [];
 L.push(`MG 状态 · ${localStamp()}`
@@ -246,7 +272,11 @@ if (gate.state !== 'none' && gate.reds.length) {
   for (const r of gate.reds) L.push(pad('', 11) + `✗ ${r.step}：${r.detail}`);
 }
 L.push(pad('owta', 11) + (owta.state === 'ok'
-  ? `上次进化 ${fmtOwta(owta.at)} · ${owta.gain} · ${owta.reached === '是' ? '达到需求' : '未达到'} · 编年史 ${owta.runs} 次`
+  ? [
+    `上次活动 ${fmtOwta(owta.at)} · ${owta.gain} · ${owta.reached === '是' ? '达到需求' : '未达到'} · 编年史 ${owta.runs} 次`,
+    owta.minesTotal != null ? `挖矿 ${owta.minesTotal} 次（${owta.minesFull} 满分）` : null,
+    owta.smelts != null ? `回装 ${owta.smelts} 次` : null,
+  ].filter(Boolean).join(' · ')
   : owta.detail));
 L.push(pad('夜测', 11) + (nightly.state === 'ok'
   ? `${nightly.pass} 通过 / ${nightly.total} 个 · ${(nightly.ms / 1000).toFixed(0)}s · ${nightly.hoursAgo} 小时前`
