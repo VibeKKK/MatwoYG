@@ -75,6 +75,12 @@ import { selftestAll, selftestLane, formatSelftest } from './lib/lane-selftest.m
 import { graphAge, renderGraphAge } from './lib/graph-age.mjs';
 import { installHooks, hookStatus, removeHooks, formatHookStatus, formatInstall } from './lib/hooks.mjs';
 import { VERBS, GLOBAL_FLAGS, EXIT_CODES, LIMITS, isHelp, checkFlags, positional, specOf, formatSpec, capsJson, valueFlagsOf } from './lib/cli-spec.mjs';
+import { VERSION_TOKENS } from './lib/cli-spec.mjs';
+const ATWO_NAME = 'Atwo';
+const atwoVersion = () => {
+  try { return JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version || '0.0.0'; }
+  catch { return '0.0.0'; }
+};
 import * as LANDED from './lib/landed.mjs';
 import { detectEnvironment, quickSelfCheck } from './lib/bootstrap.mjs';
 import { probeReviewers, formatProbes } from './lib/reviewer-probe.mjs';
@@ -3347,6 +3353,12 @@ if (verb === 'caps' || verb === 'spec' || verb === 'capabilities') {
   // 裸命令永远不是「打一遍 usage 让你自己找」——那是人的交互习惯。
   // AI 需要的是「你这台机器现在能跑什么 + 下一步敲哪三个」。
   code = await cmdBare();
+} else if (VERSION_TOKENS.has(verb)) {
+  // 2026-12-07：mg --version 原来会走到「不认识的动词」——一个 CLI 答不出自己的版本号，
+  // npm 上就没法判断用户装的是哪一版。这里只读 package.json，不碰任何通道。
+  const v = atwoVersion();
+  if (JSON_MODE) RESULT.data = { version: v }; else console.log('mg ' + v + '（' + ATWO_NAME + '）');
+  code = EXIT.ok;
 } else if (isHelp(verb)) {
   const tgt = rest.find((a) => !a.startsWith('--')) || '';
   printSpec(tgt);

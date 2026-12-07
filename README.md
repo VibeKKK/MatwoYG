@@ -6,6 +6,13 @@
 
 一句话定位：**效率优先。** 派一件活的成本（写 prompt + 等 + 验收）摊在一件事上是亏的，摊到十件事上才有意义；验收是兜底，不是卖点。
 
+> **先看你得有什么。** 判真伪的那一半（audit / check / judge / gate / score）零依赖，node 20+ 就能跑；
+> 派活的那一半要通道：CodeBuddy / Qoder / DeepSeek 要 API key 或登录态，Trae / WorkBuddy / 豆包 / Qwen
+> 要桌面上开着对应客户端（走 CDP 打字抄答案），ollama 要本地 11434 端口。没有通道也能跑，
+> 只是 `fanout` / `patch` / `go` 会明确报「没有可用通道」并退 5 —— 不会假装派成功。
+> 仓库里有 32 个测试要 `_external/`（第三方源码语料，刻意不入库）才能跑，缺语料时它们报「没验」，
+> 既不报通过也不报失败；这些用例是给判官做标定的，不影响产品面命令。
+
 ---
 
 ## 5 分钟：不用装任何 AI 客户端
@@ -13,7 +20,7 @@
 整套东西最贵的那一半（派活）需要通道；但**判真伪的那一半不需要**。没有 key、没有 CodeBuddy/Trae/ollama，也能立刻用起来：
 
 ```bash
-git clone <本仓库> && cd <clone 出来的目录>
+git clone https://github.com/VibeKKK/Atwo_Ai.git && cd Atwo_Ai
 node atwo.mjs audit "我改了 lib/lanes.mjs:32，那处判据现在会误杀"
 ```
 
