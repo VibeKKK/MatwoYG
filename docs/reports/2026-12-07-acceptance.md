@@ -126,7 +126,9 @@ readable / redirecthandler / retryhandler / snapshot-recorder / socks5-utils）*
 4. **变异审计把「判官打崩驱动」当成「抓到了又像没抓到」** → 按文案匹配判 unknown，杀死率虚高。
 
 以及两个同类的**「能力写了、入口没接」**（`docs/KNOWN-LIMITS.md` §6）：
-`ee0b9aaa` 的 `--require-test` 护栏（后来被 `497e5c9d` 补活）、`d313a9aa` 的 `--split`（**至今不可达**）。
+`ee0b9aaa` 的 `--require-test` 护栏（后来被 `497e5c9d` 补活）、`d313a9aa` 的 `--split`
+（**2026-12-07 已修**：`1fa5a38` 补进 `patch.switches`，守卫 `test/patch_split_reachable.test.mjs` 钉住可达性）。
+两例的发现方式相同：给那条 commit 写候选判官 → 好版本跑不绿 → 手工导出那棵树 → 报错暴露开关没进白名单。
 
 ---
 
