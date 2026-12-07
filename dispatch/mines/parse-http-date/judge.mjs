@@ -12,6 +12,14 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+// 判官自己 spawn `node --test` 时必须先清掉这个变量：我们的回归闸本身就是 node --test，
+// 它会把 NODE_TEST_CONTEXT 传给子进程，子进程再跑 --test 就「跳过一切并退 0」，
+// 判官于是恒报「没读到汇总行」——同一坑第五次，这次一次性在全部判官里堵掉。
+delete process.env.NODE_TEST_CONTEXT
+if (typeof process.env.NODE_OPTIONS === 'string') {
+  process.env.NODE_OPTIONS = process.env.NODE_OPTIONS.replace(/--testS*/g, '').trim()
+}
+
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const TEST_SRC = path.join(HERE, 'test', 'utils', 'date.js')
@@ -108,7 +116,7 @@ if (!sumPass || !sumFail) {
   result.fail = fails.length ? fails.slice(0, 12) : ['没拿到汇总行（本次没测成）']
   result.note = '本次没测成（没有 pass/fail 汇总行）：' + (err || out).slice(-200)
 }
-if (process.argv.includes('--drive')) {
+if (!process.argv.includes('--no-drive')) {
   const d = driveExtra(artifact)
   result.passed += d.pass
   result.total += d.pass + d.fail

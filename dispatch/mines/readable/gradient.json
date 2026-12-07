@@ -1,8 +1,23 @@
 {
   "ref": 18,
-  "total": 18,
-  "stub": 2,
-  "at": "2026-12-03T14:03:56.997Z",
-  "by": "历史实测",
-  "source": "exp:readable-18of18"
+  "total": 23,
+  "stub": 3,
+  "ours": 23,
+  "at": "2026-12-07T07:39:27.593Z",
+  "by": "manual",
+  "judge": "judge.cjs",
+  "shape": 18,
+  "drive": 5,
+  "note": "18 条上游形状分 + 5 条深度驱动（2026-12-07 补，钉生命周期分叉：end 后的 close 不许报中断 / 只 close 无 end 按中断 / destroy(err) 用原错误 / setEncoding 后 bytes 与 text 分路 / 二次消费必须抛 / push 顺序）。我们 23/23，空壳 3/23。上游 undici 在本驱动上 5/5（三条语义不同处记为 ours-only、不进分母）。",
+  "mutation": {
+    "tool": "exp/mutate.mjs",
+    "measuredAt": "2026-12-07",
+    "killRate": 0.5,
+    "killed": 1,
+    "cases": 2,
+    "survivors": [
+      "readable.cjs:bool-flip@L31 true → false"
+    ],
+    "note": "L31 存活经核查是等价变异体：_endedByEnd 只影响「end 之后到来的 close」，而 _finish 有 _settled 守卫，end 已经把 promise 结算掉，close 再报 abort 也会被 early return。要让这条变红只能在 close 先于 end 的路径上观测，那种路径下原实现同样走 abort 分支。"
+  }
 }

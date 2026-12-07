@@ -15,15 +15,15 @@ function judge (dir) {
 
 test('空壳拿不到尺子', () => {
   const r = judge(path.join(ROOT, 'dispatch', 'mines', 'readable', 'stub'));
-  assert.ok(r.total === 18, `总用例应为 18，实得 ${r.total}`);
-  assert.ok(r.passed < 18, `空壳不该全过，实得 ${r.passed}/18`);
+  assert.ok(r.total === 23, `总用例应为 23（18 上游 + 5 驱动），实得 ${r.total}`);
+  assert.ok(r.passed < 12, `空壳不该全过，实得 ${r.passed}/23`);
 });
 
-test('我们从零写的实现 18/18', () => {
+test('我们从零写的实现 23/23（18 上游 + 5 驱动）', () => {
   const r = judge(path.join(ROOT, 'exp', 'readable'));
   assert.deepStrictEqual(r.fail, [], `不该有失败项：${JSON.stringify(r.fail)}`);
-  assert.strictEqual(r.passed, 18);
-  assert.strictEqual(r.total, 18);
+  assert.strictEqual(r.passed, 23);
+  assert.strictEqual(r.total, 23);
 });
 
 test('实现是真子类：extends node:stream 的 Readable', () => {

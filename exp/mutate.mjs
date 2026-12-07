@@ -83,16 +83,44 @@ function runJudge (judge, cand, baseScore) {
   return { verdict: r.status === 0 ? 'alive' : 'killed', out, why: 'by-exit ' + r.status };
 }
 
+// 目录形态候选（mock-utils / nanoid-core / readable / snapshot-recorder 四座矿的判官吃目录）：
+// 逐文件找变异点，每个变异体都在「整目录副本」里落盘 —— 不能只写一个文件进临时目录，
+// 因为候选的兄弟模块（彼此 require）也必须就位，否则死的不是判官而是 require。
+function sourceFiles (dirAbs) {
+  const out = [];
+  const walk = (d, depth) => {
+    if (depth > 4) return;
+    let list = [];
+    try { list = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of list.sort((a, b) => a.name.localeCompare(b.name))) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) {
+        if (e.name === 'node_modules' || e.name === 'test' || e.name === '.git' || e.name === 'fixtures') continue;
+        walk(full, depth + 1);
+        continue;
+      }
+      if (!/\.(m?js|cjs)$/.test(e.name)) continue;
+      if (/\.(test|spec)\.(m?js|cjs)$/.test(e.name)) continue;
+      out.push(full);
+    }
+  };
+  walk(dirAbs, 0);
+  return out;
+}
+
 export function audit ({ impl, judge, maxMutants = 12 }) {
   const implAbs = path.resolve(ROOT, impl);
   const judgeAbs = path.resolve(ROOT, judge);
-  const src = fs.readFileSync(implAbs, 'utf8');
+  const isDir = fs.statSync(implAbs).isDirectory();
+  const files = isDir ? sourceFiles(implAbs) : [implAbs];
+  if (!files.length) {
+    return { impl, judge, baseline: 'no-source', note: '目录里没找到候选源文件', total: 0, killed: 0, alive: 0, unknown: 0, killRate: null, survivors: [] };
+  }
   // 基线分数：判官普遍「失败也退 0」，只能比分数不能比退出码
   const baseRun = runJudge(judgeAbs, implAbs, null)
   const baseScore = parseScore(baseRun.out)
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mutate-'));
-  const ext = path.extname(implAbs) || '.js';
 
   const baseline = runJudge(judgeAbs, implAbs);
   if (baseline.verdict !== 'alive') {
@@ -104,15 +132,34 @@ export function audit ({ impl, judge, maxMutants = 12 }) {
   }
 
   const rows = [];
-  for (const m of MUTATORS) {
-    const mutated = m.apply(src);
-    if (!mutated || mutated.text === src) { rows.push({ mutator: m.id, status: 'no-match' }); continue; }
-    if (mutated.comment) { rows.push({ mutator: m.id, status: 'equivalent', at: mutated.at, what: mutated.what }); continue; }
-    const f = path.join(dir, 'mutant-' + m.id + ext);
-    fs.writeFileSync(f, mutated.text);
-    if (!parses(f)) { rows.push({ mutator: m.id, status: 'syntax-error' }); continue; }
-    const v = runJudge(judgeAbs, f, baseScore);
-    rows.push({ mutator: m.id, status: v.verdict, file: f, at: mutated.at, what: mutated.what });
+  let n = 0;
+  for (const fileAbs of files) {
+    const src = fs.readFileSync(fileAbs, 'utf8');
+    const rel = isDir ? path.relative(implAbs, fileAbs) : path.basename(fileAbs);
+    for (const m of MUTATORS) {
+      if (n >= maxMutants) break;
+      const mutated = m.apply(src);
+      if (!mutated || mutated.text === src) { rows.push({ mutator: m.id, file: rel, status: 'no-match' }); continue; }
+      if (mutated.comment) { rows.push({ mutator: m.id, file: rel, status: 'equivalent', at: mutated.at, what: mutated.what }); continue; }
+      let target = null;
+      let candForJudge = null;
+      if (isDir) {
+        // 整目录副本：兄弟模块必须同样就位，否则 require 失败会被误当成「杀死」
+        const copy = path.join(dir, 'm' + (n++));
+        fs.cpSync(implAbs, copy, { recursive: true });
+        target = path.join(copy, rel);
+        fs.writeFileSync(target, mutated.text);
+        candForJudge = copy;
+      } else {
+        target = path.join(dir, 'mutant-' + m.id + (path.extname(fileAbs) || '.js'));
+        fs.writeFileSync(target, mutated.text);
+        candForJudge = target;
+      }
+      if (!parses(target)) { rows.push({ mutator: m.id, file: rel, status: 'syntax-error' }); continue; }
+      const v = runJudge(judgeAbs, candForJudge, baseScore);
+      rows.push({ mutator: m.id, file: rel, status: v.verdict, at: mutated.at, what: mutated.what, why: v.why });
+    }
+    if (n >= maxMutants) break;
   }
 
   // 判官 exit 4 = 「我给不出结论」。但变异体把驱动打崩时它也会这么退，
@@ -125,16 +172,18 @@ export function audit ({ impl, judge, maxMutants = 12 }) {
   const counted = rows.filter((r) => r.status === 'killed' || r.status === 'alive')
   const killed = counted.filter((r) => r.status === 'killed').length
 
+  const tag = (r) => (isDir ? r.file + ':' : '') + r.mutator + '@L' + r.at + ' ' + r.what
+
   return {
     impl, judge, baseline: 'alive',
     total: counted.length,
     killed,
     alive: counted.length - killed,
     unknown: rows.filter((r) => r.status === 'unknown').length,
-    skip: rows.filter((r) => r.status === 'no-match' || r.status === 'syntax-error').map((r) => r.mutator),
-    equivalent: rows.filter((r) => r.status === 'equivalent').map((r) => r.mutator + '@L' + r.at + ' ' + r.what),
+    skip: rows.filter((r) => r.status === 'no-match' || r.status === 'syntax-error').map((r) => r.file + ':' + r.mutator),
+    equivalent: rows.filter((r) => r.status === 'equivalent').map(tag),
     killRate: counted.length ? Math.round((killed / counted.length) * 1000) / 1000 : null,
-    survivors: counted.filter((r) => r.status === 'alive').map((r) => r.mutator + '@L' + r.at + ' ' + r.what),
+    survivors: counted.filter((r) => r.status === 'alive').map(tag),
     rows,
   };
 }

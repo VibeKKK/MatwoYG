@@ -17,6 +17,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+// 判官自己 spawn `node --test` 时必须先清掉这个变量：我们的回归闸本身就是 node --test，
+// 它会把 NODE_TEST_CONTEXT 传给子进程，子进程再跑 --test 就「跳过一切并退 0」，
+// 判官于是恒报「没读到汇总行」——同一坑第五次，这次一次性在全部判官里堵掉。
+delete process.env.NODE_TEST_CONTEXT
+if (typeof process.env.NODE_OPTIONS === 'string') {
+  process.env.NODE_OPTIONS = process.env.NODE_OPTIONS.replace(/--testS*/g, '').trim()
+}
+
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UPSTREAM = path.join(HERE, 'upstream');
@@ -57,7 +65,29 @@ export function judge(dir) {
     }
     const names = [...out.matchAll(/^not ok \d+ - (.+)$/gm)].map((m) => m[1]);
     const total = pass + fail || 43;
-    return { ok: fail === 0 && pass >= 43, passed: pass, total, fail: names.slice(0, 12) };
+
+    // 深度驱动默认开（2026-12-07）：drive.mjs 那 11 条钉的是上游 43 条没覆盖的语义
+    // （non-secure 的默认长度、customRandom 的确定性边界、alphabet 去重…）。
+    // 此前这个判官根本没调用 drive —— 文件在、但从没跑过，变异审计因此看见两个假存活。
+    const withDrive = !process.argv.includes('--no-drive') && fs.existsSync(path.join(HERE, 'drive.mjs'));
+    if (!withDrive) return { ok: fail === 0 && pass >= 43, passed: pass, total, fail: names.slice(0, 12) };
+
+    const dr = spawnSync(process.execPath, [path.join(HERE, 'drive.mjs'), path.resolve(dir)], { encoding: 'utf8', timeout: 240000, cwd: HERE });
+    const dout = String(dr.stdout || '');
+    const dm = dout.match(/(\d+) 通过 \/ (\d+) 失败/);
+    const DRIVE_CASES = 11;
+    const dPass = dm ? Number(dm[1]) : 0;
+    const dFail = dm ? Number(dm[2]) : DRIVE_CASES;
+    // 驱动中途抛异常会少报条数，分母必须补回 DRIVE_CASES（否则分母缩水 = 放水）
+    const dTotal = Math.max(dPass + dFail, DRIVE_CASES);
+    const dNames = dout.split(String.fromCharCode(10)).filter((l) => l.startsWith('FAIL')).map((l) => l.trim().slice(0, 90));
+    return {
+      ok: fail === 0 && pass >= 43 && dPass === dTotal,
+      passed: pass + dPass,
+      total: total + dTotal,
+      fail: names.concat(dNames).slice(0, 14),
+      detail: { shape: pass, shapeFail: fail, drive: dPass, driveFail: dTotal - dPass },
+    };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -67,5 +97,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToP
   const target = process.argv[2];
   const res = judge(target);
   process.stdout.write(JSON.stringify(res) + '\n');
-  process.exit(res.ok ? 0 : 4);
+  // 退出码契约（test/judge_exit_code.test.mjs）：0 全过 · 1 候选失败 · 4 量不了。
+  // 「缺文件」是候选自己的问题（算失败=1）；「没读到汇总行」是环境问题（4）。
+  const envBad = !res.ok && (res.missing || (res.fail || []).some((f) => /汇总行/.test(f)));
+  process.exit(res.ok ? 0 : envBad ? 4 : 1);
 }

@@ -11,6 +11,14 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// 判官自己 spawn `node --test` 时必须先清掉这个变量：我们的回归闸本身就是 node --test，
+// 它会把 NODE_TEST_CONTEXT 传给子进程，子进程再跑 --test 就「跳过一切并退 0」，
+// 判官于是恒报「没读到汇总行」——同一坑第五次，这次一次性在全部判官里堵掉。
+delete process.env.NODE_TEST_CONTEXT
+if (typeof process.env.NODE_OPTIONS === 'string') {
+  process.env.NODE_OPTIONS = process.env.NODE_OPTIONS.replace(/--testS*/g, '').trim()
+}
+
 
 const HERE = __dirname;
 const UNDICI = path.resolve(HERE, '..', '..', '..', '_external', 'undici');
@@ -65,7 +73,7 @@ if (require.main === module) {
   const cand = args.includes('--ref') ? null : args.find((a) => !a.startsWith('--'));
   const r = run(cand);
   if (raw) console.log(JSON.stringify(r));
-  if (args.includes('--drive')) {
+  if (!args.includes('--no-drive')) {
     const d = driveExtra(cand || path.join(UNDICI, 'lib', 'dispatcher', 'dispatcher.js'));
     r.passed += d.passed;
     r.total += d.passed + d.failed;

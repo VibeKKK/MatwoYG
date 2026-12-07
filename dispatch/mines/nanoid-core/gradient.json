@@ -1,8 +1,21 @@
 {
   "ref": 43,
-  "total": 43,
-  "stub": 11,
-  "at": "2026-12-04T07:26:20.391Z",
-  "by": "remeasure",
-  "judge": "judge.mjs"
+  "total": 54,
+  "stub": 15,
+  "ours": 54,
+  "at": "2026-12-07T07:39:27.595Z",
+  "by": "manual",
+  "judge": "judge.mjs",
+  "shape": 43,
+  "drive": 11,
+  "note": "43 条上游形状分（index 34 + non-secure 9）+ 11 条深度驱动。判官此前根本没调用 drive.mjs —— 文件在、但从没跑过，变异审计因此看见两个假存活（non-secure 的 customAlphabet defaultSize 21）。现在默认开驱动、分母按 11 补齐。我们 54/54、上游 54/54、空壳 15/54。",
+  "mutation": {
+    "tool": "exp/mutate.mjs",
+    "measuredAt": "2026-12-07",
+    "killRate": 1,
+    "killed": 7,
+    "cases": 7,
+    "survivors": [],
+    "note": "接上驱动并补「customAlphabet 的 defaultSize 默认 21 / 显式 defaultSize 生效」后 7/7 全杀。"
+  }
 }

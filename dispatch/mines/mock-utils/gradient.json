@@ -4,5 +4,14 @@
   "stub": 8,
   "at": "2026-12-03T14:03:56.995Z",
   "by": "历史实测",
-  "source": "exp:mockutils-37of37"
+  "source": "exp:mockutils-37of37",
+  "mutation": {
+    "tool": "exp/mutate.mjs",
+    "measuredAt": "2026-12-07",
+    "killRate": 1,
+    "killed": 2,
+    "cases": 2,
+    "survivors": [],
+    "note": "目录形态变异（exp/mutate.mjs 2026-12-07 支持目录候选后首次可审计）2/2 全杀。"
+  }
 }

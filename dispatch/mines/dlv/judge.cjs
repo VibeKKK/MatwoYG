@@ -8,6 +8,14 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
+// 判官自己 spawn `node --test` 时必须先清掉这个变量：我们的回归闸本身就是 node --test，
+// 它会把 NODE_TEST_CONTEXT 传给子进程，子进程再跑 --test 就「跳过一切并退 0」，
+// 判官于是恒报「没读到汇总行」——同一坑第五次，这次一次性在全部判官里堵掉。
+delete process.env.NODE_TEST_CONTEXT
+if (typeof process.env.NODE_OPTIONS === 'string') {
+  process.env.NODE_OPTIONS = process.env.NODE_OPTIONS.replace(/--testS*/g, '').trim()
+}
+
 
 const HERE = __dirname
 
@@ -61,7 +69,7 @@ function driveExtra (candFile) {
 }
 
 const target = process.argv[2]
-const wantDrive = process.argv.includes('--drive')
+const wantDrive = !process.argv.includes('--no-drive')
 const mode = process.argv[3] && process.argv[3] !== '--drive' ? process.argv[3] : 'json'
 if (!target) {
   process.stderr.write('用法：node judge.cjs <候选文件> [json|raw] [--drive]' + String.fromCharCode(10))

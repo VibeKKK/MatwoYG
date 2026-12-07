@@ -6,6 +6,14 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+// 判官自己 spawn `node --test` 时必须先清掉这个变量：我们的回归闸本身就是 node --test，
+// 它会把 NODE_TEST_CONTEXT 传给子进程，子进程再跑 --test 就「跳过一切并退 0」，
+// 判官于是恒报「没读到汇总行」——同一坑第五次，这次一次性在全部判官里堵掉。
+delete process.env.NODE_TEST_CONTEXT
+if (typeof process.env.NODE_OPTIONS === 'string') {
+  process.env.NODE_OPTIONS = process.env.NODE_OPTIONS.replace(/--testS*/g, '').trim()
+}
+
 
 const HERE = __dirname;
 const UP = path.join(HERE, 'upstream');
@@ -58,14 +66,14 @@ function main () {
   if (!cand || cand === '--ref') {
     const r = run(path.join(UP, 'lib/core/socks5-utils.js'));
     let rp = r.pass; let rf = r.fail; const rn = r.failedNames.slice();
-    if (process.argv.includes('--drive')) { const d = driveExtra(path.join(UP, 'lib/core/socks5-utils.js')); rp += d.pass; rf += d.fail; rn.push(...d.names) }
+    if (!process.argv.includes('--no-drive')) { const d = driveExtra(path.join(UP, 'lib/core/socks5-utils.js')); rp += d.pass; rf += d.fail; rn.push(...d.names) }
     if (mode === 'json') console.log(JSON.stringify({ passed: rp, total: rp + rf, fail: rn }));
     else console.log(r.raw);
     process.exit(r.fail === 0 && r.pass > 0 ? 0 : 4);
   }
   const r = run(path.resolve(cand));
   let pass = r.pass; let fail = r.fail; const names = r.failedNames.slice();
-  if (process.argv.includes('--drive')) { const d = driveExtra(path.resolve(cand)); pass += d.pass; fail += d.fail; names.push(...d.names) }
+  if (!process.argv.includes('--no-drive')) { const d = driveExtra(path.resolve(cand)); pass += d.pass; fail += d.fail; names.push(...d.names) }
   console.log(JSON.stringify({ passed: pass, total: pass + fail, fail: names }));
   process.exit(fail === 0 && pass >= 23 ? 0 : 4);
 }

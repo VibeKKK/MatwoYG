@@ -5,6 +5,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
+// 判官自己 spawn `node --test` 时必须先清掉这个变量：我们的回归闸本身就是 node --test，
+// 它会把 NODE_TEST_CONTEXT 传给子进程，子进程再跑 --test 就「跳过一切并退 0」，
+// 判官于是恒报「没读到汇总行」——同一坑第五次，这次一次性在全部判官里堵掉。
+delete process.env.NODE_TEST_CONTEXT
+if (typeof process.env.NODE_OPTIONS === 'string') {
+  process.env.NODE_OPTIONS = process.env.NODE_OPTIONS.replace(/--testS*/g, '').trim()
+}
+
 
 const MINE = __dirname;
 const UNDICI = path.resolve(MINE, '../../../_external/undici');
@@ -44,6 +52,27 @@ const res = run(path.resolve(target));
 if (res.error) {
   console.log(JSON.stringify({ passed: 0, total: 0, fail: [], error: res.error, detail: res.detail }));
   process.exit(5);
+}
+
+// 深度驱动默认开（2026-12-07）：drive.cjs 那 5 条钉的是上游 18 条看不见的生命周期分叉。
+// 变异审计当时的存活 read.cjs:bool-flip@L31（_endedByEnd 置 true 改成 false）正是靠它才被杀。
+const DRIVE_CASES = 5
+const withDrive = !process.argv.includes('--no-drive') && fs.existsSync(path.join(MINE, 'drive.cjs'))
+if (withDrive) {
+  const dr = spawnSync(process.execPath, [path.join(MINE, 'drive.cjs'), path.resolve(target)], { encoding: 'utf8', timeout: 120000, cwd: MINE })
+  const dout = String(dr.stdout || '')
+  const dm = dout.match(/(\d+) 通过 \/ (\d+) 失败/)
+  const dPass = dm ? Number(dm[1]) : 0
+  const dFail = dm ? Number(dm[2]) : DRIVE_CASES
+  // 驱动中途抛异常会少报条数：分母按 DRIVE_CASES 补齐，否则空壳反而「分母小、比例高」
+  const dTotal = Math.max(dPass + dFail, DRIVE_CASES)
+  const dNames = dout.split(String.fromCharCode(10)).filter((l) => l.startsWith('FAIL')).map((l) => l.trim().slice(0, 90))
+  res.passed += dPass
+  res.total += dTotal
+  res.fail = (res.fail || []).concat(dNames).slice(0, 12)
+  res.detail = { ...(res.detail || {}), drive: dPass, driveFail: dTotal - dPass }
+  console.log(JSON.stringify(res))
+  process.exit(res.passed === res.total && res.total > 0 ? 0 : 1)
 }
 console.log(JSON.stringify(res));
 process.exit(res.passed === res.total && res.total > 0 ? 0 : 1);

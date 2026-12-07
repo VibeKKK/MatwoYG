@@ -49,6 +49,13 @@ ok('non-secure 的 alphabet 与主包相同', () => {
   const id = NS.customAlphabet('ab', 20)()
   okv(/^[ab]{20}$/.test(id), 'non-secure 自定义 alphabet 不可用：' + id)
   const rnd = NS.nanoid()
+  // 变异审计 2026-12-07：non-secure/index.js 里那个默认 21 改成 20/22 时全部断言仍绿 —— 深度驱动没钉它的默认长度。
+  eq(rnd.length, 21, 'non-secure 的 nanoid() 默认长度必须是 21，实得 ' + rnd.length)
+  const rnd7 = NS.nanoid(7)
+  eq(rnd7.length, 7, 'non-secure 的 nanoid(7) 长度必须是 7，实得 ' + rnd7.length)
+  // customAlphabet 自己那个 defaultSize=21 是另一处（non-secure:4），不显式传 size 时才走到
+  eq(NS.customAlphabet('ab')().length, 21, 'customAlphabet 的 defaultSize 默认必须是 21，实得 ' + NS.customAlphabet('ab')().length)
+  eq(NS.customAlphabet('ab', 9)().length, 9, 'customAlphabet 显式 defaultSize 不生效')
   for (const ch of rnd) okv(String(urlAlphabet).includes(ch), 'non-secure 产出了主包 alphabet 外的字符：' + ch)
 })
 ok('random(n) 返回 n 个字节', () => {
