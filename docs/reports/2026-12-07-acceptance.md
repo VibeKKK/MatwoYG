@@ -134,10 +134,24 @@ readable / redirecthandler / retryhandler / snapshot-recorder / socks5-utils）*
 
 ## 7 可信度声明（不给漂亮的假绿）
 
-- 全量回归 **319 / 321**（2026-12-07 19:0x，482.6s）。两条红**都不是本轮的改动**：
+- 全量回归 **320 / 322**（2026-12-07 19:40，502.5s）。两条红**都不是本轮的改动**：
   `fanout_hetero` / `review_fallback` —— 工作区有对端未提交的 `M lib/fanout-run.mjs` 与新增
-  `?? lib/lane-boot.mjs`，而 `review_fallback` 红的正是「review 侧那份实现必须与 fanout 的
-  `reviewTimeoutFor` 给出同一个数」。按「找得到他那条提交 = 契约变了才改」的规矩，**不自改**。
+  `?? lib/lane-boot.mjs`。按「找得到他那条提交 = 契约变了才改」的规矩，**不自改**。
+- `review_fallback` 那条红已取证到底是哪一侧变了（2026-12-07 19:52 补）：
+
+  ```
+  $ node --test test/review_fallback.test.mjs     # 10 过 / 1 红
+  ✖ 超时守卫：review 侧那份实现必须与 fanout 的 reviewTimeoutFor 给出同一个数
+    AssertionError: codebuddy/static/30000 两边算出来不一样了   30000 !== 300000
+
+  $ git diff lib/fanout-run.mjs | grep '^[+-]'
+  +  if (!GUI_REVIEW_LANES.has(lane)) return explicit ? timeoutMs : Math.max(timeoutMs, laneTimeout(lane));
+  -  if (!GUI_REVIEW_LANES.has(lane)) return timeoutMs;
+  ```
+
+  对端把「非 GUI 通道一律走 `laneTimeout`」提到了 static 分支之前，于是 `codebuddy/static`
+  在 fanout 侧得 300000、在 `lib/review-cli.mjs` 侧仍走 `Math.max(30000, staticCapMs)` 得 30000。
+  **这条守卫正在做它该做的事**（两份实现必须同数），要修的是先改的那一侧——不是守卫。
 - 「全绿」在 4 路并行下不是稳定性质，`docs/KNOWN-LIMITS.md` §1 已写判读规矩：
   先单跑该文件，单跑绿则记「环境红」。
 - `verified` 只意味着**在那两棵树上成立**，会随被测代码失效（§5），不能当永久守卫。
