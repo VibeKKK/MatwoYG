@@ -1,0 +1,153 @@
+# MG 走向 20 万行工程 · 验收报告（2026-12-07）
+
+一句话：**五大缺口不是「宣布成立」，而是五条能一条命令复算的证据行**；本轮真正的发现不是「做到了」，
+而是「哪些地方我们一直在自欺」——驱动默认关着、判官失败退 0、变异按退出码判、verified 会随代码失效。
+
+---
+
+## 1 复算入口（全绿才叫成立）
+
+```bash
+node exp/gaps-check.mjs        # 五大缺口逐条证据行（rc 0 = 全成立）
+node density.mjs               # 密度 / 判官来源 / 有牙 / 覆盖
+node exp/h1-drive-value.mjs    # H1 对照实验（自造断言有没有额外杀伤力）
+node exp/mutate.mjs <impl> <judge>   # 单把尺子的变异审计
+node test/all.mjs              # 全量回归
+```
+
+`exp/gaps-check.mjs` 的实测输出（2026-12-07）：
+
+```
+✓ ①判官密度  密度 50.5/千行（外部 4.62/千行，占密度 9%）；例数外部 75%；有牙 19 座 88%（43/49）
+✓ ②跨模块记忆  21 个模块全部登记了 exports（done 21），子会话能读到接口契约
+✓ ③设计层  一行规格 → 模块账 → 骨架（alpha/beta 两个抛「未实现」的导出），人与机器读同一份
+✓ ④信誉账本  三天前连败 + 之后一次成功 → 连败计数归零；窗口外的连败不计
+✓ ⑤路线图记忆  memory/roadmap.log 存在，最后一次规划如实说「没有 pending 模块」
+```
+
+---
+
+## 2 五大缺口：证据与「不能说成什么」
+
+| # | 缺口 | 证据 | 不能说成 |
+|---|---|---|---|
+| ① | 判官密度 | `density.mjs`：1,113 文件 / 50.5 断言每千行；外部 13 座 / 580 例 | 「外部占比 75%」不等于外部真值撑住了模块群 —— **按密度只占 9%**，这才是要改的数 |
+| ② | 跨模块记忆 | `memory/project.json` 21 模块全有 `exports`，`project.mjs brief` 把它读成派活简报 | 「子会话读过」是设计承诺，不是测量：只能保证**给到了**，不能保证它遵守 |
+| ③ | 设计层 | `parseSpec` + `scaffoldOf`：一行 `- id \| path \| 说明 \| exports: …` → 抛「未实现」的骨架 | 骨架只保证**形状**，不保证语义正确 |
+| ④ | 信誉账本 | `tailStreak` 按 `PENALTY_WINDOW_HOURS=72` 计、成功即复位；两条断言 | 「不会自杀」是窗口内的结论；窗口外的连败**故意**不计，意味着长期低质通道不会被自动淘汰 |
+| ⑤ | 路线图记忆 | `memory/roadmap.log` 由 `AtwoTick` 每次追加 `project next` + `status` | 它是日志不是计划：没有优先级排序，只有「下一个 pending」 |
+
+---
+
+## 3 五把自造尺子的「有牙」读数
+
+`density.mjs` 的「有牙」一栏读自各矿 `gradient.json` 的 `mutation`：
+
+```
+有牙   19 座测过变异 · 杀死率 88% (43/49) · 有存活变异 4 座｜最弱 dlv 0%
+```
+
+四个存活逐个论证后的结论（写在各矿 `mutation.note`）：
+
+| 矿 | 存活 | 结论 |
+|---|---|---|
+| `dlv` | `and-or@L6`（`\|\|` → `&&`） | **等价体**：异常改由遍历抛出，名字仍是 `TypeError` 且同样没碰 obj。已用 `Proxy` 数「碰 obj 次数必须 0」把校验时机钉死 |
+| `parse-http-date` | `and-or@L27` / `boundary@L27` | **等价体**：两位年份进 build 前已 `+1900/2000`，`year>=0` 恒真、`<=99` 恒假 |
+| `socks5-utils` | `and-or@L17` | **等价体**：两条件在同一分支互斥 |
+| `proxy-agent` | `bool-flip@L50` / `boundary@L107` | `finished` 只防重复 resolve；TLS 桩在 content-length 满足后连接即关 |
+
+**教训**：`0%` 不等于「判官没牙」，也不等于「实现有 bug」——三种情况都长得一样，必须逐个读到代码才能分清。
+
+---
+
+## 4 H1：自造断言到底有没有额外杀伤力
+
+同一把判官、同一批变异体跑两档（A `--no-drive` 只剩上游证据，B 默认带自造驱动）：
+
+```
+可对照 18 矿 / 46 变异体
+A 档  28/46 = 61%
+B 档  42/46 = 91%
+净增  14 处；有增益 7 座，零增益 11 座
+结论：H1 成立
+```
+
+**零增益 11 座**（coreutil / decorator-handler / dlv / fixed-queue / mock-utils / parse-http-date /
+readable / redirecthandler / retryhandler / snapshot-recorder / socks5-utils）**从此不再加断言**——
+往里加只是把上游测试抄一遍。这是这份报告里最有用的一个负结论。
+
+口径纪律：`counted===0`（判官吃目录、单文件传进去基线跑不起来）必须单列 `notComparable`，
+不能算「零增益」。把「没比成」当「没贡献」是这类实验最容易犯的错，而且犯的时候自我感觉良好。
+
+---
+
+## 5 regress：从 git 历史造判官（23 条 verified）
+
+判据是四关：`commit^` 上红 → `commit` 上绿 → 把补丁 `git apply -R` 反打回去必须再红 → 连跑两次一致。
+形态优先级：**导出函数接缝 > 既有导出换行为 > CLI 副作用**（CLI 副作用不赌退出码，钉人话）。
+
+已 verified（节选，全部在 `test/cand_*.test.mjs` + `memory/log.jsonl` 的 `exp:regress-*`）：
+
+| commit | 钉住的语义 |
+|---|---|
+| `dd947f3f` | labelizer 的 `readBase` 读的是基名不是全路径 |
+| `3ccc5811` | grants 的 `isExpired` 边界 |
+| `2a316a5d` | index 的 skip 集合 |
+| `6403f354` | gate 写 `.atw/gate.log` |
+| `782fa79f` | `fanout --dry-run` 要报父审 |
+| `f6ece169` | onboard 的**措辞**（唯一可测 hunk 是文案） |
+| `967654a7` | `patch --apply` 的范围 |
+| `d7e667e6` | alert 去重从落盘搬进进程内 `lastSent` |
+| `b0d21c9` | reputation 机械票不计入通道信誉 |
+| `65c42e21` | cite 行号上界（数行数前 `trimEnd`） |
+| `fc6478ea` | gate 的「叛逆之剑」 |
+| `b50af5a4` | 树的形状单列一行、不再叫「实际」 |
+| `4c2b23df` | 没跑验收必须明说「只做了 node --check」 |
+| `497e5c9d` | 裸写 `--require-test` 必须当用法错拒掉 |
+| `ee41ebd0` | 多文件识别：中文顿号 / 根目录文件 / 后缀去重 |
+| `c90f5282` | 回合耗尽但有改动时不许把活扔掉 |
+| `45a3e1d7` | 三类失败各指向一个具体动作 |
+| `11b7efbf` | 轮转计数缺文件/坏 JSON 一律当 0、永不挡派活 |
+| `d313a9aa` | 多文件任务派活前必须提示拆并给理由 |
+| `a96a7bd0` | qwen 只能当父审、单窗口、读不到本仓 |
+
+放弃的（如实记）：`a0407a9d`（判定逻辑在外部 CLI）、`bb620a0d`（只重写模板字符串）、
+`8f9afc49`（主要是文档）、`3814f3c1`（行为无差）、`5fda026c`（需 eol 夹具）。
+
+---
+
+## 6 本轮真正抓到的东西（比「做完了」更值钱）
+
+四条「一直在自欺」的系统性缺陷，全部是**仪器坏了**而不是被测对象坏了：
+
+1. **12 个判官的驱动默认关着** → `mine` / `assay` / `evolve` / 变异审计长期拿形状分冒充满分（`4805366`）。
+2. **判官失败也退 0** → 变异审计按退出码判存活，`response 33%`、`memory-cache-store 0%` 全是假存活（`56e1e51`、`b6e0f4a`）。
+3. **13 个判官在 `node --test` 里自己 spawn `node --test`** → 子进程继承 `NODE_TEST_CONTEXT`，跳过一切并退 0，判官恒报「没读到汇总行」。同一坑咬了五次（`74b0fbc`）。
+4. **变异审计把「判官打崩驱动」当成「抓到了又像没抓到」** → 按文案匹配判 unknown，杀死率虚高。
+
+以及两个同类的**「能力写了、入口没接」**（`docs/KNOWN-LIMITS.md` §6）：
+`ee0b9aaa` 的 `--require-test` 护栏（后来被 `497e5c9d` 补活）、`d313a9aa` 的 `--split`（**至今不可达**）。
+
+---
+
+## 7 可信度声明（不给漂亮的假绿）
+
+- 全量回归 **319 / 321**（2026-12-07 19:0x，482.6s）。两条红**都不是本轮的改动**：
+  `fanout_hetero` / `review_fallback` —— 工作区有对端未提交的 `M lib/fanout-run.mjs` 与新增
+  `?? lib/lane-boot.mjs`，而 `review_fallback` 红的正是「review 侧那份实现必须与 fanout 的
+  `reviewTimeoutFor` 给出同一个数」。按「找得到他那条提交 = 契约变了才改」的规矩，**不自改**。
+- 「全绿」在 4 路并行下不是稳定性质，`docs/KNOWN-LIMITS.md` §1 已写判读规矩：
+  先单跑该文件，单跑绿则记「环境红」。
+- `verified` 只意味着**在那两棵树上成立**，会随被测代码失效（§5），不能当永久守卫。
+- 覆盖仍低：**213 / 1,113 文件（19%）**，`atwo.mjs` 3,519 行零断言。密度 50.5 是「有测试的那些写得好」，
+  不是「整个仓库被测住了」。
+
+---
+
+## 8 实打实的债（不修就写在这里）
+
+1. `--split` 在 `lib/cli-spec.mjs` 的 `patch.switches` 里缺失 → CLI 不可达（`d313a9aa` 的能力等于没上）。
+2. 审计 P0-3 / P0-4 / P0-5：`lib/fanout-run.mjs` 判不存在的 `summary.verdict`（checkpoint 永不清）、
+   `lib/army-run.mjs` 把队友落盘算自己产物、`lib/army.mjs` 的 `cut.high 0.45 / cut.mid 0.22` 不生效。
+3. `atwo.mjs`（3,519 行）零断言——这是「20 万行」路上最大的一块无尺区。
+4. `reputation` 窗口外的连败故意不计 → 长期低质通道不会被淘汰，这是设计还是漏洞未定。
