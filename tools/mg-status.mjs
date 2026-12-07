@@ -215,7 +215,24 @@ const jobs = (() => {
   }
   const unseen = done.filter((m) => m.seen !== true);
   const oldestEndedAt = unseen.map((m) => m.endedAt).sort()[0] || null;
-  return { total: files.length, done: done.length, unseen: unseen.length, oldestEndedAt };
+  // 最近 2 小时内跑完的：只有这些才值得顶到第一屏。昨天跑完的已经进了「未收」那一行。
+  const now = Date.now();
+  const fresh = unseen
+    .filter((m) => {
+      const t = Date.parse(m.endedAt);
+      return Number.isFinite(t) && now - t < 2 * 3600 * 1000;
+    })
+    .map((m) => {
+      const ms = Math.max(0, Date.parse(m.endedAt) - Date.parse(m.startedAt));
+      return {
+        id: m.id,
+        verb: m.verb,
+        at: m.endedAt,
+        line: (m.ok ? '✓ ' : '✗ ') + m.verb + (m.ok ? '' : '（code ' + m.code + '）') + ' · ' + dur(ms),
+      };
+    })
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return { total: files.length, done: done.length, unseen: unseen.length, oldestEndedAt, fresh };
 })();
 
 // 下一步：把「状态」翻译成「动作」。doctor 的价值全在这一段
@@ -263,6 +280,13 @@ L.push(`MG 状态 · ${localStamp()}`
     ? ' · ⚠ 夜测超时'
     : nightlyRed ? ` · ⚠ 夜测 ${nightlyRed} 红` : ''));
 L.push('');
+// 「吭一声」在状态盘上的那一半：最近 2 小时内跑完、还没被看过的，直接顶到最前面。
+// 桌面 toast 可能被关掉、也可能你不在屏幕前；这一行不依赖任何桌面环境。
+if (jobs.fresh.length) {
+  const head = jobs.fresh[0];
+  const more = jobs.fresh.length > 1 ? ' · 等 ' + jobs.fresh.length + ' 个' : '';
+  L.push(pad('刚完成', 11) + head.line + more + ' · ' + fmtIso(head.at) + ' → mg jobs 看全文');
+}
 L.push(pad('atwo', 11) + (gate.state === 'green'
   ? `闸门 ✓ 绿 · ${gate.green} 绿 / ${gate.skip} 跳过 · ${dur(gate.ms)}`
   : gate.state === 'red'

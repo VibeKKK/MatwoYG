@@ -81,7 +81,7 @@ readable / redirecthandler / retryhandler / snapshot-recorder / socks5-utils）*
 
 ---
 
-## 5 regress：从 git 历史造判官（23 条 verified）
+## 5 regress：从 git 历史造判官（23 条 verified · 候选池已尽）
 
 判据是四关：`commit^` 上红 → `commit` 上绿 → 把补丁 `git apply -R` 反打回去必须再红 → 连跑两次一致。
 形态优先级：**导出函数接缝 > 既有导出换行为 > CLI 副作用**（CLI 副作用不赌退出码，钉人话）。
