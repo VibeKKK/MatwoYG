@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import * as G from '../lib/grants.mjs';
 import { guard, formatGuard } from '../lib/grant-guard.mjs';
 
@@ -44,14 +47,27 @@ await it('免费名单与真实通道表不许漂（真源是 lanes.mjs 的 cost
 await it('守卫层实测：今天超了，ollama 不再被拦（这就是那次 $0.0000 被拦的现场）', () => {
   const cwd = process.cwd();
   const before = process.env.ATWO_GRANT;
+  const beforeGrants = process.env.ATWO_GRANTS_PATH;
+  // 2026-12-07：这条以前用真授权书。真授权书里 ollama 的写权限 2026-12-05 就过期了，
+  // 于是守卫走的是「超授权 → fallback」那条路，测的其实不是「免费通道不被钱拦住」。
+  // 改成自己造一张：defaults.allowWrite=true、lanes 含 ollama、不设通道级 until。
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'grants-free-'));
+  const gp = path.join(tmp, 'grants.json');
+  fs.writeFileSync(gp, JSON.stringify({
+    contract: G.GRANTS_CONTRACT, version: 1, owner: 'YG',
+    defaults: { partsMax: 4, costUsdPerDay: 5, allowWrite: true, allowRun: false, lanes: ['ollama'] },
+    grants: {},
+  }), 'utf8');
   process.env.ATWO_GRANT = '1';
+  process.env.ATWO_GRANTS_PATH = gp;
   try {
-    // 用真授权书（真花超了）判一次免费通道
     const r = guard(cwd, { verb: 'patch', lane: 'ollama', parts: 2, write: true });
     if (r.unsigned) return; // 没签授权书的机器上这条无从判，跳过而不是假绿
     assert.equal(r.ok, true, '反例：' + formatGuard(r));
   } finally {
     if (before === undefined) delete process.env.ATWO_GRANT; else process.env.ATWO_GRANT = before;
+    if (beforeGrants === undefined) delete process.env.ATWO_GRANTS_PATH; else process.env.ATWO_GRANTS_PATH = beforeGrants;
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
 
