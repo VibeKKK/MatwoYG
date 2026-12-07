@@ -75,6 +75,8 @@ const only = pick('--only', '');
 const dirArg = pick('--dir', '');
 const DIR = dirArg ? path.resolve(dirArg) : HERE;
 const quiet = argv.includes('--quiet');
+// --strict：CI / 收工用。缺语料的测试不再跳过，直接算失败。
+const strict = argv.includes('--strict') || process.env.ATWO_TEST_STRICT === '1';
 const forceSerial = argv.includes('--serial');
 const PARALLEL = forceSerial ? 1 : Math.max(1, Number(process.env.TEST_PARALLEL || 4) || 4);
 // 抢 GUI 窗口 / 鼠标 / 单例锁的测试：必须独占跑，否则并行会互相把对方点掉。
@@ -97,8 +99,46 @@ if (!files.length) {
   process.exit(2);
 }
 
-const exclusive = files.filter((f) => EXCLUSIVE_RE.test(f));
-const pool = files.filter((f) => !EXCLUSIVE_RE.test(f));
+// 干净 clone（GitHub / CI）里不存在的东西：部分测试要拿真实第三方源码当反例语料。
+// 缺语料只能报「没验」—— 报「通过」是撒谎，报「失败」会让三十条红常驻，
+// 人就开始习惯性无视红色（和 2026-11-16 引入「假红」三态是同一个理由）。
+// 想在 CI 里严格：--strict 或 ATWO_TEST_STRICT=1，同时把语料带进 _external/。
+const hasExternal = fs.existsSync(path.join(ROOT, '_external'));
+// 有没有「正在做的任务」：go 在没有任务记录的机器上拒绝派活（exit 3），
+// 这不是 bug，是 2026-11 定的「没有任务记录就不派活」。干净 clone 上就是没任务。
+const hasActiveTask = () => {
+  const dir = path.join(ROOT, '.atw', 'tasks');
+  let list = [];
+  try { list = fs.readdirSync(dir); } catch { return false; }
+  return list.some((d) => {
+    const p = path.join(dir, d, 'task.json');
+    if (!fs.existsSync(p)) return false;
+    try { return !/^(done|closed|archiv)/i.test(String(JSON.parse(fs.readFileSync(p, 'utf8')).status || '')); } catch { return false; }
+  });
+};
+const EXT_WHY = '缺外部语料 _external/（要真第三方源码当反例）';
+const PREREQ = [
+  // 引用了第三方源码语料的，一律算「没验」（语料在 .gitignore 里，clone 下来没有）
+  { why: EXT_WHY, missing: (f, src) => !hasExternal && src.includes('_external') },
+  // 名字就说明它整条链都在量第三方源码的（反例语料 + 判官尺子），即便补丁里没出现字面量
+  { why: EXT_WHY, missing: (f) => !hasExternal && /(_drive|_judge|_harness)\.test\.mjs$/.test(f) },
+  // 外壳调 exp/ 里那两个筛矿/判官闸的：它们自己会去 _external 读第三方源码
+  { why: EXT_WHY, missing: (f, src) => !hasExternal && (src.includes('judge-lint') || src.includes('mine-screen')) },
+  // go 的产物优先回归：要有一个进行中的任务才跑得起来
+  { why: '缺进行中的任务（没有任务记录时 atwo go 拒绝派活，这是故意的）', missing: (f) => f === 'go_outcome.test.mjs' && !hasActiveTask() },
+];
+const unverified = [];
+for (const f of files) {
+  if (strict) break;
+  const src = fs.readFileSync(path.join(DIR, f), 'utf8');
+  const hit = PREREQ.find((p) => p.missing(f, src));
+  if (hit) unverified.push({ f, why: hit.why });
+}
+const unvSet = new Set(unverified.map((u) => u.f));
+const runnable = files.filter((f) => !unvSet.has(f));
+
+const exclusive = runnable.filter((f) => EXCLUSIVE_RE.test(f));
+const pool = runnable.filter((f) => !EXCLUSIVE_RE.test(f));
 
 console.log('跑 ' + files.length + ' 个测试文件'
   + (only ? '（--only ' + only + '）' : '')
@@ -176,7 +216,6 @@ function gitSnapshot() {
   return map;
 }
 
-const strict = argv.includes('--strict');
 const snapBefore = gitSnapshot();
 const t = (ms) => (ms / 1000).toFixed(1) + 's';
 const startedAll = Date.now();
@@ -272,8 +311,16 @@ if (touched.length) {
   console.log('\n──── 跑测期间被改动的已跟踪文件（不判失败，请 git diff 确认是谁改的）────');
   for (const x of touched.slice(0, 20)) console.log('  ~ ' + x);
 }
+if (unverified.length) {
+  console.log('\n──── 没验（缺前提，不算通过也不算失败）────');
+  console.log('  ' + unverified[0].why);
+  for (const x of unverified.slice(0, 12)) console.log('  – ' + x.f);
+  if (unverified.length > 12) console.log('  … 另有 ' + (unverified.length - 12) + ' 条');
+  console.log('  想跑它们：把语料放进 _external/（.gitignore 里刻意不入库）');
+}
 const head = failed.length || (strict && polluted.length) ? '✗ ' : '✓ ';
 const flakyNote = flaky.length ? ' · 假红 ' + flaky.length + '（复跑已绿）' : '';
 const dirtyNote = polluted.length ? ' · 污染 ' + polluted.length + (strict ? '（算失败）' : '（仅报告）') : '';
-console.log('\n' + head + '通过 ' + (passed.length + flaky.length) + ' / ' + files.length + flakyNote + dirtyNote + ' · 用时 ' + totalS + 's');
+const unvNote = unverified.length ? ' · 没验 ' + unverified.length + '（缺语料）' : '';
+console.log('\n' + head + '通过 ' + (passed.length + flaky.length) + ' / ' + runnable.length + unvNote + flakyNote + dirtyNote + ' · 用时 ' + totalS + 's');
 process.exit(failed.length || (strict && polluted.length) ? 1 : 0);

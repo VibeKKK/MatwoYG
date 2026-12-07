@@ -121,6 +121,14 @@ test('真产物守卫：扫仓库 .atw/fanout 不抛错，每行都有合法 id'
   const repo = path.resolve(process.cwd());
   const dir = path.join(repo, '.atw', 'fanout');
   if (!fs.existsSync(dir)) return;
+  // 干净 clone / CI 里这个目录存在但没有批次（产物是运行时状态，不入库）。
+  // 「有目录零产物」证明不了扫描器坏了，只能说明这台机器还没真跑过 → 报没验，不报失败。
+  // 判据是「有没有成品」而不是「有没有目录」：测试自己会在这里留下只有 RUNNING.json 的空壳
+  // （2026-12-07 在干净 clone 里实测到 5 个），有壳无产物时扫描器输出 0 行是正确行为。
+  const done = fs.readdirSync(dir)
+    .filter((d) => /^\d{8}-\d{6}/.test(d))
+    .filter((d) => fs.existsSync(path.join(dir, d, 'FANOUT.md')) || fs.existsSync(path.join(dir, d, 'VERDICT.json')));
+  if (!done.length) { console.log('  – 跳过 真产物守卫（.atw/fanout 里没有成品批次：这台机器还没真跑过）'); return; }
   const idx = indexOf([dir], { base: repo });
   assert.equal(idx.contract, INDEX_CONTRACT);
   assert.ok(idx.rows.length > 0, '仓库有 fanout 目录却没扫出任何一份');

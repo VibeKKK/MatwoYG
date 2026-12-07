@@ -7,6 +7,7 @@ let n = 0; let bad = 0;
 const t = async (name, fn) => { n += 1; try { await fn(); console.log('  ok ' + name); } catch (e) { bad += 1; console.log('  ✗ ' + name + ' —— ' + (e && e.message)); } };
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'atwo-cost-'));
+const ROOT_DIR = path.resolve(path.dirname(decodeURIComponent(new URL(import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1')), '..');
 
 await t('injected 默认不落账（宿主代跑，不是花钱的通道）', async () => {
   const C = await import('../lib/taskcost.mjs');
@@ -42,8 +43,12 @@ await t('父审是 injected 的产物不能算 verifiable（自己判自己不�
   assert.equal(I.tierOf(real), 'verifiable', '真通道判过才算可核');
 });
 
-await t('幽灵账迁移后：账本里不再有 injected 行，原文件留在 .bak 与分析档', async () => {
-  const ROOT = path.resolve(path.dirname(decodeURIComponent(new URL(import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1')), '..');
+// 这条量的是「本机真账本被清洗过」。memory/cost.jsonl 在 .gitignore 里（运行时状态不入库），
+// 干净 clone / CI 上没有它 —— 缺账本只能报「没验」：报通过是撒谎，报失败会让每个 clone 顶一条红。
+if (!fs.existsSync(path.join(ROOT_DIR, 'memory', 'cost.jsonl'))) {
+  console.log('  – 跳过 幽灵账迁移后（没有 memory/cost.jsonl：干净 clone 里没有运行账本）');
+} else await t('幽灵账迁移后：账本里不再有 injected 行，原文件留在 .bak 与分析档', async () => {
+  const ROOT = ROOT_DIR;
   const rows = fs.readFileSync(path.join(ROOT, 'memory', 'cost.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   assert.equal(rows.filter((r) => r.lane === 'injected').length, 0, '账本里不许再有 injected 行');
   assert.ok(fs.existsSync(path.join(ROOT, 'memory', 'cost.injected-phantom.jsonl')), '移出去的行必须留档，不能销毁证据');
