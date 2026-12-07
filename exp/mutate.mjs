@@ -67,8 +67,8 @@ function parseScore (out) {
   return null;
 }
 
-function runJudge (judge, cand, baseScore) {
-  const r = spawnSync(process.execPath, [judge, cand], { encoding: 'utf8', timeout: 120_000, cwd: ROOT });
+function runJudge (judge, cand, baseScore, judgeArgs = []) {
+  const r = spawnSync(process.execPath, [judge, cand, ...judgeArgs], { encoding: 'utf8', timeout: 120_000, cwd: ROOT });
   const out = (r.stdout || '') + (r.stderr || '');
   if (r.error || r.status === null) return { verdict: 'unknown', why: 'timeout/error', out };
   // 2026-12-07 起判官退出码是契约（见 test/judge_exit_code.test.mjs）：
@@ -108,7 +108,7 @@ function sourceFiles (dirAbs) {
   return out;
 }
 
-export function audit ({ impl, judge, maxMutants = 12 }) {
+export function audit ({ impl, judge, maxMutants = 12, judgeArgs = [] }) {
   const implAbs = path.resolve(ROOT, impl);
   const judgeAbs = path.resolve(ROOT, judge);
   const isDir = fs.statSync(implAbs).isDirectory();
@@ -117,12 +117,12 @@ export function audit ({ impl, judge, maxMutants = 12 }) {
     return { impl, judge, baseline: 'no-source', note: '目录里没找到候选源文件', total: 0, killed: 0, alive: 0, unknown: 0, killRate: null, survivors: [] };
   }
   // 基线分数：判官普遍「失败也退 0」，只能比分数不能比退出码
-  const baseRun = runJudge(judgeAbs, implAbs, null)
+  const baseRun = runJudge(judgeAbs, implAbs, null, judgeArgs)
   const baseScore = parseScore(baseRun.out)
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mutate-'));
 
-  const baseline = runJudge(judgeAbs, implAbs);
+  const baseline = runJudge(judgeAbs, implAbs, null, judgeArgs);
   if (baseline.verdict !== 'alive') {
     return {
       impl, judge, baseline: baseline.verdict,
@@ -156,7 +156,7 @@ export function audit ({ impl, judge, maxMutants = 12 }) {
         candForJudge = target;
       }
       if (!parses(target)) { rows.push({ mutator: m.id, file: rel, status: 'syntax-error' }); continue; }
-      const v = runJudge(judgeAbs, candForJudge, baseScore);
+      const v = runJudge(judgeAbs, candForJudge, baseScore, judgeArgs);
       rows.push({ mutator: m.id, file: rel, status: v.verdict, at: mutated.at, what: mutated.what, why: v.why });
     }
     if (n >= maxMutants) break;
@@ -164,7 +164,7 @@ export function audit ({ impl, judge, maxMutants = 12 }) {
 
   // 判官 exit 4 = 「我给不出结论」。但变异体把驱动打崩时它也会这么退，
   // 两者必须分开：基线上一次还是绿的话，说明环境没坏，这个 4 是**变异体造成的**，算杀死。
-  const reBaseline = rows.some((r) => r.status === 'unknown') ? runJudge(judgeAbs, implAbs) : null
+  const reBaseline = rows.some((r) => r.status === 'unknown') ? runJudge(judgeAbs, implAbs, null, judgeArgs) : null
   if (reBaseline && reBaseline.verdict === 'alive') {
     for (const r of rows) if (r.status === 'unknown') { r.status = 'killed'; r.via = 'judge-unavailable-but-baseline-alive' }
   }
