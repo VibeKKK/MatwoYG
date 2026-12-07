@@ -28,10 +28,12 @@ const arg = (name, dflt = '') => {
 
 const repo = path.resolve(arg('--repo', ROOT));
 const sha = arg('--sha');
-const testRel = arg('--test', 'test/cand_labelizer_readbase.test.mjs');
+const testRel = arg('--test');
 
-if (!sha) {
-  console.error('用法：node exp/regress/run.mjs --sha <commit> [--test <rel>] [--keep-trees]');
+// 不给默认值：以前默认是某次实验留下的 `test/cand_labelizer_readbase.test.mjs`，
+// 那个文件只在某台机器某天存在过 —— 不传 --test 就去读它，直接 ENOENT 崩。
+if (!sha || !testRel) {
+  console.error('用法：node exp/regress/run.mjs --sha <commit> --test <候选测试相对路径> [--keep-trees]');
   process.exit(3);
 }
 
