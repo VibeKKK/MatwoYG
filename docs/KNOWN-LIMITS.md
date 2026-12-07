@@ -78,7 +78,7 @@
 | commit | 写了什么 | 为什么不可达 |
 |---|---|---|
 | `ee0b9aaa` | `--require-test` 的护栏（缺 `--test` 就报用法错） | 开关没进 `lib/cli-spec.mjs` 的 `patch.switches` → `atwo.mjs` 的未知参数护栏先拒了它。后来 `497e5c9d` 补进白名单才接通 |
-| `d313a9aa` | `--split` 真拆串行跑 | 同上：`lib/patch-cli.mjs` 自己的过滤器认它，但 `patch.switches` 里没有 `--split` → CLI 直接「不认识的参数」。**至今不可达** |
+| `d313a9aa` | `--split` 真拆串行跑 | 同上：`lib/patch-cli.mjs` 自己的过滤器认它，但 `patch.switches` 里没有 `--split` → CLI 直接「不认识的参数」。**2026-12-07 已修**（补进 `patch.switches`），并由 `test/patch_split_reachable.test.mjs` 钉住 |
 
 发现方式都是同一个：给那条 commit 写候选判官时，好版本上跑不绿 → 手工导出那棵树跑 → 看清报错。这类缺陷用「读代码」很难发现，因为代码看上去是对的；用「跑行为」一眼就露。
 

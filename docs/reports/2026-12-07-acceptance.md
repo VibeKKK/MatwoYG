@@ -146,7 +146,9 @@ readable / redirecthandler / retryhandler / snapshot-recorder / socks5-utils）*
 
 ## 8 实打实的债（不修就写在这里）
 
-1. `--split` 在 `lib/cli-spec.mjs` 的 `patch.switches` 里缺失 → CLI 不可达（`d313a9aa` 的能力等于没上）。
+1. ~~`--split` 在 `lib/cli-spec.mjs` 的 `patch.switches` 里缺失 → CLI 不可达~~ **已修（2026-12-07）**：
+   补进 `patch.switches`，`test/patch_split_reachable.test.mjs` 钉住「白名单里有它 + CLI 真认它」。
+   实测 `atwo patch "改 lib/a.mjs 和 lib/b.mjs" --split --dry-run` → 打印拆分建议 2 条且不派活。
 2. 审计 P0-3 / P0-4 / P0-5：`lib/fanout-run.mjs` 判不存在的 `summary.verdict`（checkpoint 永不清）、
    `lib/army-run.mjs` 把队友落盘算自己产物、`lib/army.mjs` 的 `cut.high 0.45 / cut.mid 0.22` 不生效。
 3. `atwo.mjs`（3,519 行）零断言——这是「20 万行」路上最大的一块无尺区。
