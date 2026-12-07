@@ -26,8 +26,8 @@ function score(artifact) {
 
 test('参考实现（undici 原版）满分 —— 否则是判官坏了', () => {
   const s = score('dispatch/mines/parse-http-date/__ref.js');
-  assert.equal(s.total, 6);
-  assert.equal(s.passed, 6, '参考实现没过：' + JSON.stringify(s.fail));
+  assert.equal(s.total, 16); // 6 条形状 + 10 条驱动（2026-12-07 起默认开）
+  assert.equal(s.passed, 16, '参考实现没过：' + JSON.stringify(s.fail));
 });
 
 test('空壳拿不到分 —— 这把尺子不能白拿', () => {
@@ -37,7 +37,7 @@ test('空壳拿不到分 —— 这把尺子不能白拿', () => {
 
 test('我们从零写的实现满分', () => {
   const s = score('exp/date/date.cjs');
-  assert.equal(s.passed, 6, '差：' + JSON.stringify(s.fail));
+  assert.equal(s.passed, 16, '差：' + JSON.stringify(s.fail));
 });
 
 test('实现本体是 CommonJS（判官按 undici 的打包方式拷进沙箱）', () => {

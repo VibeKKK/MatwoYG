@@ -20,9 +20,10 @@ const ref = score('_external/dlv/index.js');
 const stub = score('dispatch/mines/dlv/stub/dlv.cjs');
 const ours = score('exp/dlv/dlv.cjs');
 
-ok('参考实现满分', ref.passed === ref.tests && ref.tests === 4, JSON.stringify(ref));
+// 4 条形状（上游 test.js）+ 12 条驱动（drive.cjs，2026-12-07 起默认开）= 16
+ok('参考实现满分', ref.passed === ref.tests && ref.tests === 16, JSON.stringify(ref));
 ok('空壳拿不到满分（尺子有梯度）', typeof stub.passed === 'number' && stub.passed < stub.tests, JSON.stringify(stub));
-ok('我们的实现满分', ours.passed === ours.tests && ours.tests === 4, JSON.stringify(ours));
+ok('我们的实现满分', ours.passed === ours.tests && ours.tests === 16, JSON.stringify(ours));
 
-console.log(fail ? '  ' + fail + ' 项失败' : '  dlv 判官：参考 4/4 · 空壳 ' + stub.passed + '/4 · 我们 4/4');
+console.log(fail ? '  ' + fail + ' 项失败' : '  dlv 判官：参考 16/16 · 空壳 ' + stub.passed + '/16 · 我们 16/16');
 process.exit(fail ? 1 : 0);
