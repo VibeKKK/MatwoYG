@@ -207,6 +207,14 @@ codebuddy 当父审要 300s 这件事仍然做得到 —— 由调用方传（`a
    `lib/army-run.mjs` 把队友落盘算自己产物、`lib/army.mjs` 的 `cut.high 0.45 / cut.mid 0.22` 不生效。
 3. `atwo.mjs`（3,519 行）零断言——这是「20 万行」路上最大的一块无尺区。
 4. `reputation` 窗口外的连败故意不计 → 长期低质通道不会被淘汰，这是设计还是漏洞未定。
+5. **多会话共用一个工作区**（2026-12-07 新记，两道闸已落地）：临时 worktree 泄漏实测
+   `git worktree list` 139 棵（目录已不在 72、超龄 96–103h 56、该留 11），已清到 11；
+   `atwo worktree gc [--apply]`（`lib/worktree-gc.mjs`，夜班每轮跑）钉住不再涨。
+   「替别人签字」那道洞（索引里躺着对端 `lib/fanout-run.mjs` hunk，`git commit` 不带路径就一起签了名，
+   害 `fanout_hetero` / `review_fallback` 红一整轮、本报告上一版归因也写错）由
+   `atwo commit --paths … --msg-file …`（`lib/commit-guard.mjs`）堵住：索引里出现没声明的文件就拒、退 3、不留提交。
+   **未做**：每次对话一个专属 worktree（`lib/worktree.mjs` 有 `createWorktree`/`releaseWorktree`，
+   但没有「会话身份」来源，分出去认不回来）。详见 `docs/KNOWN-LIMITS.md` §7。
 
 ---
 
