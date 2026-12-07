@@ -100,6 +100,8 @@ import * as OPENQ from './lib/openq-cli.mjs';
 import * as GRANTS from './lib/grants-cli.mjs';
 import * as TRUTH from './lib/truth-cli.mjs';
 import * as EXT from './lib/external-truth.mjs';
+import * as TREE from './lib/tree-run.mjs';
+import { planTree as planTreeSplit } from './lib/tree-split.mjs';
 import { makeTruthVerb } from './lib/truth-verb.mjs';
 import * as BRIEF from './lib/brief-cli.mjs';
 import * as DECIDE from './lib/decision.mjs';
@@ -3029,6 +3031,53 @@ async function cmdMerge(args = [], R = RESULT) {
   if (check) console.log(check.ok ? '✓ git apply --check 通过' : '✗ git apply --check 没过：' + check.why);
   return plan.ok ? (check && !check.ok ? EXIT.accept : EXIT.ok) : EXIT.accept;
 }
+// ─────────────────── atwo tree：一层判据强度递减，整棵树只下一次父审 ───────────────────
+//
+// 它解决的是「加深一层就要再开一次父审」这件事：子层不需要语义判断，只需要回答
+// 「你引的那一行真的存在、真的写着那句话吗」—— 本地 3ms 算完。于是父审只在树顶下一次。
+//
+// 2026-12-07 修正：第一版把 depth 当乘数，27 个叶子提示词一模一样（那只是同一句话问 27 遍）。
+// 现在切分按行机械做：互不重叠、合起来是完整输入；没有可分片的输入就折叠成 1 层并说明原因。
+async function cmdTree(args = [], R = RESULT) {
+  const a = args.slice();
+  const take = (name) => { const i = a.indexOf(name); if (i < 0) return null; const v = a[i + 1]; a.splice(i, 2); return v; };
+  const depth = Math.max(1, Number(take('--depth') || 3));
+  const parts = Math.max(1, Number(take('--parts') || 3));
+  const lane = take('--lane') || 'deepseek';
+  const reviewLane = take('--review-lane') || lane;
+  const files = [];
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] === '--split-file' && a[i + 1]) { files.push(a[i + 1]); a.splice(i, 2); i -= 2; }
+  }
+  const inline = take('--inline-files');
+  if (inline) for (const f of String(inline).split(',')) if (f.trim()) files.push(f.trim());
+  const task = a.filter((x) => !String(x).startsWith('--')).join(' ').trim();
+  if (!task) {
+    console.log('用法：atwo tree "任务" [--depth 3] [--parts 3] [--lane deepseek] [--review-lane deepseek] [--split-file lib/x.mjs]');
+    console.log('  树只有在「能切成互不重叠的片」时才成立；没有 --split-file / --inline-files 会自动折叠成 1 层并说明原因。');
+    return EXIT.usage;
+  }
+  const sources = [];
+  for (const rel of files) {
+    const p = path.isAbsolute(rel) ? rel : path.join(HERE, rel);
+    if (!fs.existsSync(p)) { console.log('找不到要切分的文件：' + rel); return EXIT.usage; }
+    sources.push({ file: rel, text: fs.readFileSync(p, 'utf8') });
+  }
+  const plan = planTreeSplit({ task, depthMax: depth, parts, sources });
+  const run = await TREE.runTree(HERE, { task, plan, lane, reviewLane, askWrite: resolveAsk(lane), askReview: resolveAsk(reviewLane) });
+  const batchId = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  const dir = path.join(HERE, '.atw', 'fanout', batchId);
+  TREE.writeTreeDir(dir, run, { task });
+  const m = run.metrics;
+  R.data = { tree: m, dir: path.relative(HERE, dir) };
+  if (JSON_MODE) { process.stdout.write(JSON.stringify(R.data.tree, null, 2) + String.fromCharCode(10)); return m.mechanical.rows && m.conflict.majority !== 'NOFOLD' ? EXIT.ok : EXIT.accept; }
+  console.log(TREE.formatTree(run));
+  console.log('产物        ' + path.relative(HERE, dir));
+  // 一条可核行都没有 = 机械层直接判死，别假装过了
+  if (!m.mechanical.rows) { console.log('✗ 没有一个叶子给出可核对位置：机械层判红，不进语义审'); return EXIT.accept; }
+  return m.conflict.majority === 'NOFOLD' ? EXIT.accept : EXIT.ok;
+}
+
 /**
  * external —— 外部真值导线（A4 / J1 P0，2026-11-29 用户拍板接本仓库测试套件）。
  * 为什么单独一个动词：它是整套体系里唯一「结论不由我们自己下」的入口。
@@ -3319,7 +3368,7 @@ async function cmdDod(args = [], R = RESULT) {
 // 用 makeBuildVerb 收 ctx 注入，是为了让「合并判得对不对」能在不花钱的离线夹具里验。
 const buildVerb = makeBuildVerb({ EXIT, RESULT, HERE, die });
 
-const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, history: cmdHistory, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, orphans: cmdOrphans, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
+const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, history: cmdHistory, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, orphans: cmdOrphans, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, tree: cmdTree, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {
