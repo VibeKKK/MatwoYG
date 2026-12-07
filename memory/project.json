@@ -150,12 +150,40 @@
       "id": "coreutil",
       "path": "exp/coreutil/util.js",
       "summary": "core/util 可判子集",
-      "exports": [],
+      "exports": [
+        "dispatch",
+        "getSocketInfo",
+        "parseOrigin",
+        "isBlobLike",
+        "isAbortSignal",
+        "isValidPort",
+        "isValidHTTPToken",
+        "parseURL",
+        "parseRangeHeader",
+        "parseKeepAliveTimeout",
+        "validateHandler",
+        "isDisturbed",
+        "isErrored",
+        "parseHeaders",
+        "headerNameToString",
+        "isValidHeaderChar",
+        "getResolveErrorBodyCallback",
+        "addAbortListener",
+        "isValidLastEventId",
+        "isHttpOrHttps",
+        "isHttpToken",
+        "parseMIMEType",
+        "buildURL",
+        "isWindows",
+        "isLinux",
+        "isMacOS"
+      ],
       "dependsOn": [],
       "status": "done",
       "oracle": null,
       "note": "",
-      "changedAt": "2026-12-03T12:31:16.955Z"
+      "changedAt": "2026-12-03T12:31:16.955Z",
+      "exportsSource": "2026-12-07 从实现文件的 module.exports 反查补登"
     },
     {
       "id": "socks5",
@@ -231,69 +259,98 @@
       "id": "dispatcher",
       "path": "exp/dispatcher/dispatcher.cjs",
       "summary": "Dispatcher 基类：compose 中间件/代理/符号",
-      "exports": [],
+      "exports": [
+        "Dispatcher",
+        "InvalidArgumentError",
+        "kUrl",
+        "kOriginless",
+        "kInterceptorKind"
+      ],
       "dependsOn": [
         "boot"
       ],
       "status": "done",
       "oracle": null,
       "note": "",
-      "changedAt": "2026-12-05T09:51:11.219Z"
+      "changedAt": "2026-12-05T09:51:11.219Z",
+      "exportsSource": "2026-12-07 从实现文件的 module.exports 反查补登"
     },
     {
       "id": "memorycache",
       "path": "exp/cache/memory-cache-store.cjs",
       "summary": "内存缓存：maxEntrySize/maxSize 淘汰/穿透",
-      "exports": [],
+      "exports": [
+        "MemoryCacheStore"
+      ],
       "dependsOn": [],
       "status": "done",
       "oracle": null,
       "note": "",
-      "changedAt": "2026-12-05T09:51:11.378Z"
+      "changedAt": "2026-12-05T09:51:11.378Z",
+      "exportsSource": "2026-12-07 从实现文件的 module.exports 反查补登"
     },
     {
       "id": "sqlitecache",
       "path": "exp/cache/sqlite-cache-store.cjs",
       "summary": "SQLite 缓存：zstd/WAL/Vary 覆盖/锁容错",
-      "exports": [],
+      "exports": [
+        "SqliteCacheStore"
+      ],
       "dependsOn": [],
       "status": "done",
       "oracle": null,
       "note": "",
-      "changedAt": "2026-12-05T09:51:11.523Z"
+      "changedAt": "2026-12-05T09:51:11.523Z",
+      "exportsSource": "2026-12-07 从实现文件的 module.exports 反查补登"
     },
     {
       "id": "proxyagent-https",
       "path": "exp/proxyagent/proxy-agent.cjs",
       "summary": "代理 agent 的 https CONNECT 隧道（当前只到转发模式）",
-      "exports": [],
+      "exports": [
+        "ProxyAgent"
+      ],
       "dependsOn": [],
       "status": "done",
       "oracle": null,
       "note": "",
-      "changedAt": "2026-12-05T10:27:34.716Z"
+      "changedAt": "2026-12-05T10:27:34.716Z",
+      "exportsSource": "2026-12-07 从实现文件的 module.exports 反查补登"
     },
     {
       "id": "retryhandler",
       "path": "exp/retry/retry-handler.cjs",
       "summary": "重试处理器：重试判定/退避/最大次数",
-      "exports": [],
+      "exports": [
+        "RetryHandler",
+        "RequestRetryError",
+        "retryAfterMs",
+        "DEFAULT_METHODS",
+        "DEFAULT_STATUS",
+        "DEFAULT_ERRORS"
+      ],
       "dependsOn": [],
       "status": "done",
       "oracle": null,
       "note": "",
-      "changedAt": "2026-12-05T12:46:00.242Z"
+      "changedAt": "2026-12-05T12:46:00.242Z",
+      "exportsSource": "2026-12-07 从实现文件的 module.exports 反查补登"
     },
     {
       "id": "redirecthandler",
       "path": "exp/redirect/redirect-handler.cjs",
       "summary": "重定向处理器：跳转次数/方法改写/跨源剥头",
-      "exports": [],
+      "exports": [
+        "RedirectHandler",
+        "InvalidArgumentError",
+        "MaxRedirectsError"
+      ],
       "dependsOn": [],
       "status": "done",
       "oracle": null,
       "note": "",
-      "changedAt": "2026-12-05T11:21:36.422Z"
+      "changedAt": "2026-12-05T11:21:36.422Z",
+      "exportsSource": "2026-12-07 从实现文件的 module.exports 反查补登"
     }
   ],
   "notes": [],
