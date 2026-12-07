@@ -88,3 +88,12 @@ test('applyGc 真删掉超龄树，且删完 git 不再列出它', () => {
   const after = sh(root, 'worktree', 'list', '--porcelain')
   assert.ok(!String(after.stdout).includes(victim), '删掉之后 git 不该再列出它')
 })
+
+test('gc 的记账真的能落地（appendLog 必须被导入，不是被 try/catch 吃掉）', () => {
+  // 2026-12-07 事故：atwo.mjs 里写了 appendLog({taskId:'gc:worktree'})，
+  // 但 atwo.mjs 从没 import 过 appendLog —— ReferenceError 被 `catch {}` 吞掉，
+  // 于是「每次 gc 都记账」这句话在账本里查不到一行。静默吞错比不记账更坏。
+  const src = fs.readFileSync(path.resolve('atwo.mjs'), 'utf8')
+  assert.match(src, /import\s*\{[^}]*appendLog[^}]*\}\s*from\s*'\.\/lib\/memory\.mjs'/, 'atwo.mjs 必须导入 appendLog')
+  assert.match(src, /taskId:\s*'gc:worktree'/, 'gc 的记账调用必须还在（别把功能删了来让测试绿）')
+})

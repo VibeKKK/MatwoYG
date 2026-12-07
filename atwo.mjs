@@ -12,6 +12,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { planGc, applyGc, formatGcPlan } from './lib/worktree-gc.mjs';
 import { planCommit, formatCommitPlan, stagedFiles } from './lib/commit-guard.mjs';
+import { appendLog } from './lib/memory.mjs';
 import { attestFiles, auditAttestations, formatAudit, appendAttestation, readAttestations } from './lib/accept-attest.mjs';
 import { signinAll, formatSignin } from './signin/index.mjs';
 import { checkDrifts, formatDrifts } from './lib/drift.mjs';
