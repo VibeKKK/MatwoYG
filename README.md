@@ -1,6 +1,6 @@
 # Atwo
 
-> **0.3.0**（2026-12-04） · 装：[SETUP.md](SETUP.md) · 接 Claude：[MCP.md](MCP.md) · 边界：[KNOWN-LIMITS.md](KNOWN-LIMITS.md) · 决策记录：[docs/decisions/](docs/decisions/)
+> **0.3.2**（2026-12-07） · 装：[SETUP.md](SETUP.md) · 接 Claude：[MCP.md](MCP.md) · 边界：[KNOWN-LIMITS.md](KNOWN-LIMITS.md) · 决策记录：[docs/decisions/](docs/decisions/)
 
 **给 AI 用的任务编排与验收 CLI。** 把一个大任务切成互不踩的小份，并行派给真实在跑的多个 AI 客户端（CodeBuddy / Trae / WorkBuddy / Ollama），收回来的每一份都要过三层闸门，最后给一句机器能读的结论。
 
