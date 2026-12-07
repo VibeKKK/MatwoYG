@@ -19,6 +19,13 @@ import { audit } from './mutate.mjs'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, '..')
 const JSON_OUT = process.argv.includes('--json')
+// --only a,b,c：只跑这几座矿。全量对照要十几分钟，回归闸里跑全量会把整个套件拖超时，
+// 所以守卫用子集验「机制对不对」，全量读数由人手动跑并记账。
+const ONLY = (() => {
+  const i = process.argv.indexOf('--only')
+  if (i < 0) return null
+  return new Set(String(process.argv[i + 1] || '').split(',').map((x) => x.trim()).filter(Boolean))
+})()
 
 // 只列「judge 支持 --no-drive」的矿：不支持的话 A/B 两档完全一样，比了等于没比。
 const PAIRS = [
@@ -45,6 +52,7 @@ const PAIRS = [
 
 const rows = []
 for (const [id, impl, judge] of PAIRS) {
+  if (ONLY && !ONLY.has(id)) continue
   if (!fs.existsSync(path.join(ROOT, impl))) { rows.push({ id, skipped: '实现文件不在' }); continue }
   try {
     const shape = audit({ impl, judge, judgeArgs: ['--no-drive'] })
