@@ -16,6 +16,9 @@ const ok = (c, m) => { if (c) pass += 1; else { fail += 1; console.log('  ✗ ' 
 // 1. 父审永不 resolve → 硬墙把它变成「通道太慢」的结论
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atwo-cap-'));
+  // 2026-12-07 修：夹具要真存在，否则折叠核验一条都核不上 → 机械失败率 100% → 早停直接跳过父审，
+  // 这条测的就不是「父审硬墙」而是早停了（Linux CI 上现形）。
+  fs.writeFileSync(path.join(tmp, 'x.mjs'), 'const a = 1;\n');
   const prev = process.env.ATWO_REVIEW_HARD_CAP_MS;
   process.env.ATWO_REVIEW_HARD_CAP_MS = '300';
   const ask = async (prompt) => ({ ok: true, addedText: 'ANSWER: 文件 x.mjs:1 里写着 a\nEVIDENCE: x.mjs:1' });

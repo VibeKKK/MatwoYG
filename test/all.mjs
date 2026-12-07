@@ -126,6 +126,10 @@ const PREREQ = [
   { why: EXT_WHY, missing: (f, src) => !hasExternal && (src.includes('judge-lint') || src.includes('mine-screen')) },
   // go 的产物优先回归：要有一个进行中的任务才跑得起来
   { why: '缺进行中的任务（没有任务记录时 atwo go 拒绝派活，这是故意的）', missing: (f) => f === 'go_outcome.test.mjs' && !hasActiveTask() },
+  // 2026-12-07：exp/gaps-check 与 exp/h1-drive-value 读的是运行时账本（memory/*.jsonl 全在 .gitignore），
+  // 干净 clone 里一条都没有 → 它们会拿缺省值断言「五大缺口全成立」，红得没有意义。
+  // 这不是「测错了」，是「前提不在」——按三态报没验，不冒充通过也不冒充失败。
+  { why: '缺运行时账本 memory/*.jsonl（干净 clone 里不入库）', missing: (f) => (f === 'gaps_check.test.mjs' || f === 'h1_drive_value.test.mjs') && !fs.existsSync(path.join(ROOT, 'memory', 'cost.jsonl')) },
 ];
 const unverified = [];
 for (const f of files) {
