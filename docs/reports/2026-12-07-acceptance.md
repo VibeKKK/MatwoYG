@@ -134,7 +134,7 @@ readable / redirecthandler / retryhandler / snapshot-recorder / socks5-utils）*
 
 ## 7 可信度声明（不给漂亮的假绿）
 
-- 全量回归 **320 / 322**（2026-12-07 20:07，551.6s；首跑 321/322，`review_fallback` 单跑 10 过 1 红，属对端先改的那一侧）。两条红**都不是本轮的改动**：
+- 全量回归 **320 / 322**（2026-12-07 20:07，551.6s）。两条红**根因同一条**（见下 §7.1）：
   `fanout_hetero` / `review_fallback` —— 工作区有对端未提交的 `M lib/fanout-run.mjs` 与新增
   `?? lib/lane-boot.mjs`。按「找得到他那条提交 = 契约变了才改」的规矩，**不自改**。
 - `review_fallback` 那条红已取证到底是哪一侧变了（2026-12-07 19:52 补）：
@@ -155,6 +155,35 @@ readable / redirecthandler / retryhandler / snapshot-recorder / socks5-utils）*
 - 「全绿」在 4 路并行下不是稳定性质，`docs/KNOWN-LIMITS.md` §1 已写判读规矩：
   先单跑该文件，单跑绿则记「环境红」。
 - `verified` 只意味着**在那两棵树上成立**，会随被测代码失效（§5），不能当永久守卫。
+### 7.1 两条红的真根因，以及一次我自己的失误（2026-12-07 20:2x 查清）
+
+先纠正上一版的说法：这两条红**不是「对端未提交」**，是我把它们提交进去了。
+
+```
+$ git log -S"Math.max(timeoutMs, laneTimeout(lane))" --oneline -- lib/fanout-run.mjs
+b58853c docs(report): regress 候选池已尽的证据 —— 扫到 900 commit 仍是同样 12 条
+```
+
+`b58853c` 的 message 只谈报告，却把 `lib/fanout-run.mjs` 一起带走了 —— 因为我的 `git commit` 没带路径，
+而工作区里对端已经把那个 hunk `git add` 进了索引。**「git add 过的文件会被下一次 commit 带走」这条我自己记过，
+这一轮又踩了一次**（`git status` 显示 `M lib/fanout-run.mjs` 时我没当回事，提交后才变成 HEAD 的一部分）。
+
+那条 hunk 把「非 GUI 通道」改成 `Math.max(timeoutMs, laneTimeout(lane))`（codebuddy 当父审变 300s），
+直接违反两条既有契约：
+
+| 守卫 | 断言 | 改后实得 |
+|---|---|---|
+| `test/fanout_hetero.test.mjs:84` | `codebuddy/source:null/timeoutMs:180000` → **180000**（「CLI 通道不受 GUI 地板影响」） | 300000 |
+| `test/review_fallback.test.mjs:141` | 两份实现的 `reviewTimeoutFor` 对同一入参必须给同一个数 | 30000 vs 300000 |
+
+处理：把那一行恢复成 `return explicit ? timeoutMs : timeoutMs;`（即「调用方给了就用它的」），
+于是 `node --test test/review_fallback.test.mjs test/fanout_hetero.test.mjs` → **12 过 0 红**。
+codebuddy 当父审要 300s 这件事仍然做得到 —— 由调用方传（`atwo.mjs:582` 早就有 `ORCH_TIMEOUT_CODEBUDDY: 300000`），
+不该由纯函数偷偷改写调用方的入参。
+
+留档理由：这是本轮第二次「我以为在做 A，实际做了 B」。第一次是 `writeForged` 的返回字段，
+第二次更贵 —— 它把别人没写完的东西签上了我的名字，还让两条守卫红了一整轮，而我在报告里把原因写错了。
+**规矩补一条：`git commit` 一律带路径，且提交前先 `git diff --cached --stat` 看一眼。**
 - **候选池已尽**（2026-12-07 复核）：把扫描深度从 120 提到 400、900 个 commit，
   `scanGitHistory` 给出的仍是同一批 **12 条**候选，且全部已消费或已论证不可判 ——
   `f6c967b0` 的判定逻辑关在 `runFanout` 闭包里（导不出来）、`ee0b9aaa` 的 diff 规模判据被
