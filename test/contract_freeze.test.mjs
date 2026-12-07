@@ -46,7 +46,8 @@ const FROZEN = [
   // 这张表冻结的是「动词集合」，加动词就必须在这里留一行 —— 它红了才是它在工作。
   'decide', 'dev', 'drain', 'edit', 'fanout', 'grant', 'truth', 'brief', 'inbox', 'gate', 'go', 'health', 'hooks', 'judge', 'landed', 'mode', 'models', 'offer',
   'regress', 'new', 'patch', 'pitfall', 'pool', 'queue', 'raw', 'reconcile', 'vow',
-  'worktree', 'redloop', 'review', 'score', 'selfcheck',
+  'worktree',
+  'commit', 'redloop', 'review', 'score', 'selfcheck',
   'audit', 'build', 'merge', // 2026-12-05 补登：fc6478e 引入 audit/build/merge（对端提交，非我新增）
   'selftest', // 2026-12-05 补登：lib/cli-spec.mjs:538 已有定义（自查通道健康），对端加的
   'history', // 2026-12-05 补登：对端加的（列账本历史）—— 规矩仍是「谁加谁登记」

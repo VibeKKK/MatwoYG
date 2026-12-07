@@ -11,6 +11,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { planGc, applyGc, formatGcPlan } from './lib/worktree-gc.mjs';
+import { planCommit, formatCommitPlan, stagedFiles } from './lib/commit-guard.mjs';
 import { attestFiles, auditAttestations, formatAudit, appendAttestation, readAttestations } from './lib/accept-attest.mjs';
 import { signinAll, formatSignin } from './signin/index.mjs';
 import { checkDrifts, formatDrifts } from './lib/drift.mjs';
@@ -2063,6 +2064,44 @@ async function cmdShould(args) {
  * 钩子：把闸门装成「不跑就提不上去」。
  * 全仓没有 CI，闸门靠人记得敲 —— 而「记得敲」不成立，所以让 git 自己调。
  */
+async function cmdCommit(args) {
+  const grab = (flag) => { const i = args.indexOf(flag); const v = i >= 0 ? args[i + 1] : ''; return v && !v.startsWith('--') ? v : ''; };
+  const paths = grab('--paths').split(',').map((x) => x.trim()).filter(Boolean);
+  const msgFile = grab('--msg-file');
+  const allowExtra = args.includes('--allow-extra');
+  if (!paths.length || !msgFile) {
+    console.error(['用法：atwo commit --paths a.mjs,b/c.mjs --msg-file .atw/msg.txt [--allow-extra]',
+      '  它先 git add 这几个文件，再看索引里有没有别人的东西；多出来就拒绝，不替你签字。'].join(String.fromCharCode(10)));
+    return EXIT.usage;
+  }
+  if (!fs.existsSync(msgFile)) {
+    console.error('找不到消息文件：' + msgFile + '（用 -F 而不是 -m，中文多行消息在 shell 里会被吃掉）');
+    return EXIT.usage;
+  }
+
+  const add = spawnSync('git', ['add', '--', ...paths], { cwd: process.cwd(), encoding: 'utf8' });
+  if (add.status !== 0) {
+    console.error('git add 失败：' + String(add.stderr || '').trim());
+    return EXIT.internal;
+  }
+
+  const st = stagedFiles(process.cwd());
+  if (!st.ok) { console.error('读不到索引：' + st.why); return EXIT.internal; }
+  const plan = planCommit({ declared: paths, staged: st.files });
+  console.log(formatCommitPlan(plan, { allowExtra }));
+  if (plan.declared.length === 0) return EXIT.usage;
+  if (plan.extra.length && !allowExtra) return EXIT.precondition;
+
+  const cm = spawnSync('git', ['commit', '-F', msgFile, '--', ...paths], { cwd: process.cwd(), encoding: 'utf8' });
+  if (cm.status !== 0) {
+    console.error('git commit 失败：' + String(cm.stderr || cm.stdout || '').trim());
+    return EXIT.internal;
+  }
+  const head = String(cm.stdout || '').trim().split(String.fromCharCode(10)).slice(0, 3).join(String.fromCharCode(10));
+  if (head) console.log(head);
+  try { appendLog({ kind: 'io', taskId: 'commit:guarded', note: '提交 ' + paths.length + ' 个文件', ok: true }); } catch {}
+  return EXIT.ok;
+}
 async function cmdWorktree(args) {
   const sub = args.find((a) => !a.startsWith('--')) || '';
   if (sub !== 'gc') {
@@ -3434,7 +3473,7 @@ async function cmdDod(args = [], R = RESULT) {
 // 用 makeBuildVerb 收 ctx 注入，是为了让「合并判得对不对」能在不花钱的离线夹具里验。
 const buildVerb = makeBuildVerb({ EXIT, RESULT, HERE, die });
 
-const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, history: cmdHistory, gate: cmdGate, hooks: cmdHooks, worktree: cmdWorktree, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, orphans: cmdOrphans, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, chain: cmdChain, manifest: cmdManifest, tree: cmdTree, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
+const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, history: cmdHistory, gate: cmdGate, hooks: cmdHooks, worktree: cmdWorktree, commit: cmdCommit, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, orphans: cmdOrphans, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, chain: cmdChain, manifest: cmdManifest, tree: cmdTree, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {
