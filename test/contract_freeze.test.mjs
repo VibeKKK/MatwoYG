@@ -52,6 +52,7 @@ const FROZEN = [
   'orphans', // 2026-12-05 补登：对端新增（找没人引用的模块），lib/cli-spec.mjs 已定义
   'tree', // 2026-12-07 补登：对端 14d64c8 feat(tree) 新增（树形态第二版），属契约变更
   'chain', // 2026-12-07 补登：d7c7eeb 新增（产物哈希链：验一份结论事后有没有被改）。它不改判定、不改流程，只加一条只读校验入口
+  'manifest', // 2026-12-07 补登：机器清单（给 AI 读：每个动词收什么、写不写盘、阻塞不阻塞、幂等否、失败下一步）。只读，不改判定
   'should', 'signin', 'realbatch', 'dispatch', 'snapshot', 'spot', 'stage', 'state', 'stop', 'tail', 'tourney', 'triage', 'try',
 ];
 

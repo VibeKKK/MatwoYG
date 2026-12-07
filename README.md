@@ -51,6 +51,26 @@ if (a.grade === 'fail') console.error('这段回答里有编造的引用：', a.
 
 `auditText` 判引用、`inspectVerdict` 读已落盘的判定产物（不改票）、`verdictOfConfidence` 把一组读数压成 high/mid/low 三档。三个函数都不调 LLM、不发网络请求 —— 所以它们可以被单测、可以被复算、可以在 CI 里跑。
 
+## 给 AI 读的那一份（不是给人读的）
+
+人看这份 README，AI 看这个：
+
+```bash
+node atwo.mjs manifest --json
+```
+
+它把每个动词收什么、会不会写盘、会不会阻塞几分钟、幂等不幂等、失败了下一步干什么，摊成一份 JSON（契约 `atwo-manifest/1`）。字段拿不准一律写 `null`（未知），不写 `false` 冒充「不会」。
+
+任何动词加 `--json`，stdout 只留一个信封：
+
+```json
+{ "ok": false, "verb": "fanout", "exitCode": 3,
+  "code": "grant-denied", "action": "ask-human",
+  "retryable": false, "askHuman": true, "data": {}, "log": "…" }
+```
+
+**同一个退出码底下的不同成因不许被压成一个答案**：`5` 既可能是「通道挂了」（该换人）、也可能是「通道回了空文本」（该重试）、也可能是「超出授权」（只能问人）。`action` 只有八个值：`read-result · fix-args · retry · switch-lane · create-task · raise-budget · ask-human · stop`。机器不用读中文就知道下一步。
+
 ## 账本长什么样
 
 ```bash

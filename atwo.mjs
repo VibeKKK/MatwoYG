@@ -77,6 +77,8 @@ import { graphAge, renderGraphAge } from './lib/graph-age.mjs';
 import { installHooks, hookStatus, removeHooks, formatHookStatus, formatInstall } from './lib/hooks.mjs';
 import { VERBS, GLOBAL_FLAGS, EXIT_CODES, LIMITS, isHelp, checkFlags, positional, specOf, formatSpec, capsJson, valueFlagsOf } from './lib/cli-spec.mjs';
 import { VERSION_TOKENS } from './lib/cli-spec.mjs';
+import { buildManifest, formatManifest } from './lib/manifest.mjs';
+import { codeOf } from './lib/error-codes.mjs';
 const ATWO_NAME = 'Atwo';
 const atwoVersion = () => {
   try { return JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version || '0.0.0'; }
@@ -3087,6 +3089,17 @@ async function cmdTree(args = [], R = RESULT) {
  */
 // 2026-12-07 哈希链：给一次派活的产物盖章 / 校验。
 // 它不改判定、不改流程 —— 只让「这份结论文档」事后改不动，且外人不用信我就能验。
+// manifest：给 AI 读的那一份（不是给人读的 README）。人要看，看 --json 里的结构。
+async function cmdManifest(args = [], R = RESULT) {
+  const m = buildManifest();
+  R.data = { manifest: m };
+  if (JSON_MODE) return EXIT.ok;
+  console.log(formatManifest(m));
+  console.log('');
+  console.log('（这一份是给 AI 读的：每个动词收什么、会不会写盘、会不会阻塞、幂等不幂等、失败了下一步干什么。全量：atwo manifest --json）');
+  return EXIT.ok;
+}
+
 async function cmdChain(args = [], R = RESULT) {
   const a = args.slice();
   const line = a.indexOf('--seal');
@@ -3400,7 +3413,7 @@ async function cmdDod(args = [], R = RESULT) {
 // 用 makeBuildVerb 收 ctx 注入，是为了让「合并判得对不对」能在不花钱的离线夹具里验。
 const buildVerb = makeBuildVerb({ EXIT, RESULT, HERE, die });
 
-const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, history: cmdHistory, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, orphans: cmdOrphans, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, chain: cmdChain, tree: cmdTree, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
+const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, history: cmdHistory, gate: cmdGate, hooks: cmdHooks, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, orphans: cmdOrphans, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, chain: cmdChain, manifest: cmdManifest, tree: cmdTree, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {
@@ -3505,6 +3518,13 @@ if (JSON_MODE) {
   RESULT.exitCode = code == null ? (RESULT.error ? EXIT.internal : EXIT.ok) : code;
   RESULT.ok = RESULT.exitCode === EXIT.ok;
   RESULT.log = RESULT.log.trimEnd();
+  // 错误码枚举：同一个退出码底下可能是完全不同的下一步（通道死了 / 通道回了空文本 / 超出授权），
+  // 人读中文分得清，AI 读完还得再猜一次。这里把「下一步」变成枚举，附在信封上。
+  const ec = codeOf(RESULT.exitCode, [RESULT.error || '', RESULT.log || ''].join(String.fromCharCode(10)));
+  RESULT.code = ec.code;
+  RESULT.action = ec.action;
+  RESULT.retryable = ec.retryable;
+  RESULT.askHuman = ec.askHuman;
   process.stdout.write = realWrite;
   realWrite(JSON.stringify(RESULT, null, 2) + String.fromCharCode(10));
   process.exit(RESULT.exitCode);
