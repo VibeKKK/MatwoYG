@@ -2255,6 +2255,20 @@ async function cmdGate(args) {
 const JSON_MODE = process.argv.includes('--json');
 const RESULT = { ok: true, verb: '', exitCode: 0, data: {}, log: '' };
 const realWrite = process.stdout.write.bind(process.stdout);
+// 大段输出必须同步写到底再退进程。
+// Linux 上 stdout 是管道时 write 是异步的，紧接着 process.exit 会把没冲出去的尾巴截掉 ——
+// 2026-12-08 首次公开 CI 上 manifest --json 就截在第 124086 字节，JSON 从中间断开，
+// 读的人只看到「Expected ',' or ']' after array element」，完全看不出是被截断。
+function writeAllSync(str) {
+  try {
+    const buf = Buffer.from(String(str), 'utf8');
+    let off = 0;
+    while (off < buf.length) off += fs.writeSync(1, buf, off, buf.length - off);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
 if (JSON_MODE) {
   const collect = (chunk) => { RESULT.log += String(chunk); return true; };
   process.stdout.write = collect;
@@ -3707,7 +3721,9 @@ if (JSON_MODE) {
   RESULT.retryable = ec.retryable;
   RESULT.askHuman = ec.askHuman;
   process.stdout.write = realWrite;
-  realWrite(JSON.stringify(RESULT, null, 2) + String.fromCharCode(10));
+  const envelope = JSON.stringify(RESULT, null, 2) + String.fromCharCode(10);
+  // 先试同步写（管道上不会被截断）；同步写不通才退回异步，那一步才可能丢尾巴。
+  if (!writeAllSync(envelope)) realWrite(envelope);
   process.exit(RESULT.exitCode);
 }
 if (code == null && RESULT.error) {

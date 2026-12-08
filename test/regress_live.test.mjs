@@ -45,6 +45,7 @@ console.log('[regress] 生产线自检（真 commit · 真 worktree）');
 const LIMIT = Number(process.env.REGRESS_LIMIT ?? 4);
 const BATCH = LIMIT > 0 ? TARGETS.slice(0, LIMIT) : TARGETS;
 console.log('  本次跑 ' + BATCH.length + ' / ' + TARGETS.length + ' 个靶子（REGRESS_LIMIT=' + (LIMIT || '0=全量') + '）');
+let envSkipped = 0;
 for (const [sha, cand] of BATCH) {
   console.log('  · ' + sha);
   ok(sha + ' 驱动器与候选判官都在', fs.existsSync(driver) && fs.existsSync(path.join(ROOT, cand)));
@@ -57,10 +58,18 @@ for (const [sha, cand] of BATCH) {
     });
   } catch (e) {
     code = typeof e.status === 'number' ? e.status : 1;
-    out = String((e && (e.stdout || '')) || '');
+    // stderr 也要收：驱动器的「前置：…」是打到 stderr 的（2026-12-08 Node 20 实测，只看 stdout 会漏）
+    out = String((e && ((e.stdout || '') + (e.stderr || ''))) || '');
   }
 
   const has = (re) => re.test(out);
+  // 退出码 3 = 环境前置失败（这台机器跑不了这些历史树），不是判据红 ——
+  // 也不许悄悄算通过：打一行「没验」让读的人知道少了一条证据（2026-12-08 CI Node 20 实测）。
+  if (code === 3 && /前置/.test(out)) {
+    envSkipped += 1;
+    console.log('  没验 ' + sha + ' —— ' + (out.match(/前置：[^\n]*/) || ['前置不明'])[0]);
+    continue;
+  }
   ok(sha + ' 退出码 0（verified）', code === 0, 'code=' + code + ' ' + out.slice(0, 200));
   ok(
     sha + ' 四关齐全（bad 红 / good 绿 / mutate ok / mutant 红）',
@@ -72,5 +81,11 @@ for (const [sha, cand] of BATCH) {
 }
 
 console.log('');
+if (envSkipped === BATCH.length) {
+  // 全都没验 ≠ 通过：这台机器的 Node 跑不了任何一棵历史树，本文件这次一条证据都没产出。
+  console.log('  注意：本文件这次全部' + envSkipped + ' 个靶子都没验（' + process.version + ' 起不来历史树，要 Node ≥ 22.5）');
+} else if (envSkipped) {
+  console.log('  其中 ' + envSkipped + ' 个靶子没验（环境前置失败，见上）');
+}
 console.log(pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);

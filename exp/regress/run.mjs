@@ -75,6 +75,8 @@ const plainEnv = (() => {
   return env;
 })();
 
+// 环境前置失败的说明（非空 = 这台机器跑不了这些历史树，退出 3，不是判据红）
+let envWhy = null;
 const runAt = (dir) => {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -89,7 +91,17 @@ const runAt = (dir) => {
         try { execFileSync(process.execPath, ['-e', 'setTimeout(()=>{},800)'], { stdio: 'ignore' }); } catch {}
         continue;
       }
-      return { ok: false, out: String((e && (e.stdout || e.message)) || '') + (code ? ' [code=' + code + ']' : '') };
+      // stdout 常常是空的，真话在 stderr；两边都要捞（2026-12-08 实测：只看 stdout 时环境失败被当成判据红）
+      const text = String((e && ((e.stdout || '') + (e.stderr || ''))) || (e && e.message) || '') + (code ? ' [code=' + code + ']' : '');
+      // 环境前置失败 ≠ 判据红：历史树是旧代码，它在当前 Node 上可能压根起不来。
+      // 2026-12-08 CI 实测（Node 20）：782fa79f / f6ece169 两棵树里的 atwo.mjs 静态 import 了
+      // node:sqlite，Node 20 没有这个内建模块，good 树上也红 —— 结论被记成「good-also-red」，
+      // 读的人会以为补丁没生效，其实是这台机器跑不了这些树。
+      if (/No such built-in module|ERR_UNKNOWN_BUILTIN_MODULE|Cannot find module 'node:/.test(text)) {
+        envWhy = '这些历史树在 ' + process.version + ' 上起不来：' + (text.match(/No such built-in module: [^\s']+/) || text.match(/Cannot find module '[^']+'/) || ['缺少内建模块'])[0];
+        return { ok: false, env: true, out: text };
+      }
+      return { ok: false, out: text };
     }
   }
   return { ok: false, out: '两次都起不来进程（0xC0000142）' };
@@ -139,5 +151,9 @@ console.log(L.join('\n'));
 
 if (!argv.includes('--keep-trees')) {
   try { fs.rmSync(work, { recursive: true, force: true }); } catch {}
+}
+if (envWhy) {
+  console.error('前置：' + envWhy);
+  process.exit(3);
 }
 process.exit(verdict.verdict === 'verified' ? 0 : 4);

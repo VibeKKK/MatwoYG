@@ -4,6 +4,9 @@
 // ① pickReviewLane(cwd) 不知道主力是谁，可能挑中同一条通道 —— 自审只能抓矛盾与硬错；
 // ② 不显式给 --review-lane 时 reviewAsk 用的是**主力**的 ask，标签写 A、实际用 B 审。
 //    产物层面完全看不出来，读的人会以为有人交叉核过。
+// 单测里不真等客户端启动：拉起等待的默认 90 秒会把 90 秒的单测上限顶爆（2026-12-08 CI 实测）。
+// ATWO_BOOT_WAIT_MS 是 lib/lane-boot.mjs:36 既有的旋钮，不是新发明的。
+process.env.ATWO_BOOT_WAIT_MS = process.env.ATWO_BOOT_WAIT_MS || '2000';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';

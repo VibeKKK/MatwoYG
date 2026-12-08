@@ -2,6 +2,9 @@
 // 为什么单独立一个文件（2026-11-16）：这一条改的是「同源/异源」这个结论的分母。
 // 之前主力与父审都是 codebuddy（同源），但产物里没有任何字段能回答「这份结论是谁审的」——
 // 于是读产物的人只能假设它是异源的，这就是最难查的假象。
+// 单测里不真等客户端启动：拉起等待的默认 90 秒会把 90 秒的单测上限顶爆（2026-12-08 CI 实测）。
+// ATWO_BOOT_WAIT_MS 是 lib/lane-boot.mjs:36 既有的旋钮，不是新发明的。
+process.env.ATWO_BOOT_WAIT_MS = process.env.ATWO_BOOT_WAIT_MS || '2000';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
