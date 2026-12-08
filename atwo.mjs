@@ -13,6 +13,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { planGc, applyGc, formatGcPlan } from './lib/worktree-gc.mjs';
 import { planCommit, formatCommitPlan, stagedFiles } from './lib/commit-guard.mjs';
 import { appendLog } from './lib/memory.mjs';
+import { sessionInfo, createSession, dropSession, listSessions, formatSession, SESSION_ENV } from './lib/session.mjs';
 import { attestFiles, auditAttestations, formatAudit, appendAttestation, readAttestations } from './lib/accept-attest.mjs';
 import { signinAll, formatSignin } from './signin/index.mjs';
 import { checkDrifts, formatDrifts } from './lib/drift.mjs';
@@ -115,6 +116,7 @@ import { makeSpotVerb } from './lib/spot-cli.mjs';
 import { shouldSpot, pickSpot, runSpot, recordSpot, checkRoute } from './lib/spotcheck.mjs';
 import { routeTask as routeTaskOf } from './lib/swarm.mjs';
 import { startBg, listJobs, readJob, jobsDir, classifyFailure } from './lib/bg.mjs';
+import * as DIRLOCK from './lib/dir-lock.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // 三个环境变量是测试缝（与 ATWO_TASKS_DIR 同一个理由）：测试要造「日志不可写」「假 orchestra」，
@@ -2065,6 +2067,43 @@ async function cmdShould(args) {
  * 钩子：把闸门装成「不跑就提不上去」。
  * 全仓没有 CI，闸门靠人记得敲 —— 而「记得敲」不成立，所以让 git 自己调。
  */
+async function cmdSession(args) {
+  const sub = args.find((a) => !a.startsWith('--')) || 'status';
+  const grab = (flag) => { const i = args.indexOf(flag); const v = i >= 0 ? args[i + 1] : ''; return v && !v.startsWith('--') ? v : ''; };
+  const root = process.cwd();
+  const wantId = grab('--id') || sessionInfo(root).id;
+
+  if (sub === 'status') {
+    const info = sessionInfo(root);
+    console.log(formatSession(info, { sessions: listSessions(root) }));
+    return info.isolated && info.exists ? EXIT.ok : EXIT.precondition;
+  }
+  if (sub === 'list') {
+    const rows = listSessions(root);
+    if (!rows.length) { console.log('session · 一条都没登记（都没隔离，等于所有人共用一个工作区）'); return EXIT.ok; }
+    for (const s of rows) console.log((s.current ? '→ ' : '  ') + s.id + '  ' + (s.exists ? '' : '(目录已不在) ') + s.dir);
+    return EXIT.ok;
+  }
+  if (sub === 'new') {
+    if (!wantId) { console.error('要用哪个名字？atwo session new --id <名字>（或先设 ' + SESSION_ENV + '）'); return EXIT.usage; }
+    const r = createSession(root, { id: wantId, ref: grab('--ref') || 'HEAD' });
+    if (!r.ok) { console.error('建不出来：' + r.reason); return EXIT.internal; }
+    console.log('session · ' + (r.reason === 'exists' ? '已有（没重复建）' : '已创建') + ' · ' + wantId);
+    console.log('  目录：' + r.dir);
+    console.log('  下一步：set ' + SESSION_ENV + '=' + wantId + '，然后 cd 进去干活 —— 只建不 cd 等于没隔离。');
+    try { appendLog({ kind: 'io', taskId: 'session:new', note: wantId + ' ' + r.reason, ok: true }); } catch {}
+    return EXIT.ok;
+  }
+  if (sub === 'drop') {
+    if (!wantId) { console.error('要删哪个？atwo session drop --id <名字>'); return EXIT.usage; }
+    const r = await dropSession(root, { id: wantId });
+    console.log('session · ' + (r.ok ? '已删' : '没删成') + ' · ' + wantId + '（' + r.reason + '）');
+    try { appendLog({ kind: 'io', taskId: 'session:drop', note: wantId + ' ' + r.reason, ok: r.ok }); } catch {}
+    return r.ok ? EXIT.ok : EXIT.internal;
+  }
+  console.error(['用法：atwo session status | list | new --id <名字> | drop --id <名字>'].join(String.fromCharCode(10)));
+  return EXIT.usage;
+}
 async function cmdCommit(args) {
   const grab = (flag) => { const i = args.indexOf(flag); const v = i >= 0 ? args[i + 1] : ''; return v && !v.startsWith('--') ? v : ''; };
   const paths = grab('--paths').split(',').map((x) => x.trim()).filter(Boolean);
@@ -3151,6 +3190,46 @@ async function cmdTree(args = [], R = RESULT) {
 // 2026-12-07 哈希链：给一次派活的产物盖章 / 校验。
 // 它不改判定、不改流程 —— 只让「这份结论文档」事后改不动，且外人不用信我就能验。
 // manifest：给 AI 读的那一份（不是给人读的 README）。人要看，看 --json 里的结构。
+/**
+ * atwo lock —— 看/拆 .atw 目录锁。
+ *
+ * 为什么需要一条人用的命令：锁挡住的第二个 agent 会打一行「另一个会话正在写 .atw」，
+ * 但人得先看见「谁拿着」。没有这条命令，那句提示就是一句「你去猜吧」。
+ */
+async function cmdLock(args = [], R = RESULT) {
+  const a = args || [];
+  const sub = String(a.find((x) => !String(x).startsWith('-')) || 'status');
+  const cwd = process.cwd();
+  if (sub === 'status' || sub === 'show') {
+    const s = DIRLOCK.status(cwd);
+    R.data = { lock: s };
+    if (JSON_MODE) return EXIT.ok;
+    console.log(DIRLOCK.formatStatus(s));
+    if (s.held && s.stale) console.log('  （过期锁会被下一个来的人自动清掉，不用手拆）');
+    return EXIT.ok;
+  }
+  if (sub === 'break' || sub === 'release') {
+    const r = DIRLOCK.breakLock(cwd, { force: a.includes('--force') });
+    R.data = { lock: DIRLOCK.status(cwd), broke: r.broke === true, why: r.why || null };
+    if (JSON_MODE) {
+      if (!r.ok) { R.error = r.why || '拆不掉'; return EXIT.precondition; }
+      return EXIT.ok;
+    }
+    if (!r.ok) { console.log('✗ ' + r.why); return EXIT.precondition; }
+    console.log(r.broke ? '已拆（原来拿锁的是 ' + String((r.holder && r.holder.who) || '?') + '）' : '本来就没有锁，不用拆');
+    return EXIT.ok;
+  }
+  if (sub === 'acquire') {
+    const got = DIRLOCK.acquire(cwd, { who: a.includes('--who') ? String(a[a.indexOf('--who') + 1]) : 'atwo lock acquire', why: '手动拿锁', waitMs: 0 });
+    R.data = { lock: DIRLOCK.status(cwd), ok: got.ok };
+    if (!got.ok) { if (!JSON_MODE) console.log(DIRLOCK.busyText(got.holder, got.why)); R.error = '被占着'; return EXIT.precondition; }
+    if (!JSON_MODE) console.log('拿到了（进程退出就该放了 —— 手动拿锁只适合长驻脚本；人用请用 break 救场）');
+    return EXIT.ok;
+  }
+  console.log('用法：atwo lock [status|break --force]');
+  return EXIT.usage;
+}
+
 async function cmdManifest(args = [], R = RESULT) {
   const m = buildManifest();
   R.data = { manifest: m };
@@ -3474,7 +3553,7 @@ async function cmdDod(args = [], R = RESULT) {
 // 用 makeBuildVerb 收 ctx 注入，是为了让「合并判得对不对」能在不花钱的离线夹具里验。
 const buildVerb = makeBuildVerb({ EXIT, RESULT, HERE, die });
 
-const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, history: cmdHistory, gate: cmdGate, hooks: cmdHooks, worktree: cmdWorktree, commit: cmdCommit, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, orphans: cmdOrphans, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, chain: cmdChain, manifest: cmdManifest, tree: cmdTree, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
+const table = { regress: cmdRegress, proof: cmdProof, impact: cmdImpact, dod: cmdDod, map: cmdMap, scope: cmdScope, dev: cmdDev, lane: cmdLane, doctor: cmdDoctor, ask: cmdAsk, inbox: cmdInbox, grant: cmdGrant, dispatch: cmdDispatch, redloop: cmdRedloop, realbatch: cmdRealBatch, signin: cmdSignin, queue: cmdQueue, cost: cmdCost, pool: cmdPool, review: cmdReview, should: cmdShould, history: cmdHistory, gate: cmdGate, hooks: cmdHooks, worktree: cmdWorktree, commit: cmdCommit, session: cmdSession, try: cmdTry, new: cmdNew, batch: cmdBatch, go: cmdGo, check: cmdCheck, diff: cmdDiff, judge: cmdJudge, attest: cmdAttest, models: cmdModels, snapshot: cmdSnapshot, board: cmdBoard, selfcheck: cmdSelfcheck, selftest: cmdSelftest, health: cmdHealth, reconcile: cmdReconcile, orphans: cmdOrphans, vow: cmdVow, landed: cmdLanded, tail: cmdTail, stop: cmdStop, spot: cmdSpot, score: cmdScore, pitfall: cmdPitfall, army: cmdArmy, triage: cmdTriage, blind: cmdBlind, fanout: cmdFanout, patch: cmdPatch, jobs: cmdJobs, job: cmdJob, drain: cmdDrain, offer: cmdOffer, tourney: cmdTourney, edit: cmdEdit, stage: cmdStage, done: cmdDone, state: cmdState, mode: cmdMode, truth: cmdTruth, external: cmdExternal, chain: cmdChain, manifest: cmdManifest, lock: cmdLock, tree: cmdTree, audit: cmdAudit, merge: cmdMerge, build: buildVerb, brief: cmdBrief, decide: cmdDecide, raw: cmdRaw };
 
 /** 打印规格：人读走 stdout，机器读塞进 RESULT.data（由统一收尾出 JSON）。 */
 function printSpec(target) {
@@ -3493,6 +3572,21 @@ function printSpec(target) {
   }
   if (JSON_MODE) { RESULT.data = s; return; }
   console.log(formatSpec(t));
+}
+
+// ── 目录租约锁（2026-12-08）────────────────────────────────────────────
+// 哪些动词会往 .atw 里写产物/账本：只有这些拿锁。读类动词（check/cost/brief/state…）不拿，
+// 拿了就把「两个 agent 同时读」也堵死 —— 那不是防踩，那是自己给自己上枷。
+const LOCKED_VERBS = new Set(['fanout', 'tree', 'patch', 'go', 'batch', 'army', 'tourney', 'review', 'judge', 'regress', 'reconcile', 'realbatch', 'dispatch', 'redloop', 'edit', 'stage', 'external', 'drain', 'build', 'accept', 'e2e', 'vow']);
+const dirLockWanted = (v, args) => LOCKED_VERBS.has(v)
+  && String(process.env.ATWO_NO_LOCK || '') !== '1'
+  && !(args || []).includes('--bg')          // --bg 的父进程只负责起子进程，锁由子在真干活时拿
+  && !(args || []).includes('--dry-run')     // 试跑不写盘，不占锁
+  && !(args || []).includes('--plan');
+/** 锁上写「谁在干什么」：光写 pid 的话，事后没人知道那次跑的是什么活。 */
+function dirLockWhy(verb, args) {
+  const t = (args || []).find((a) => !String(a).startsWith('-'));
+  return t ? verb + '：' + String(t).slice(0, 120) : verb;
 }
 
 let code;
@@ -3557,11 +3651,36 @@ if (verb === 'caps' || verb === 'spec' || verb === 'capabilities') {
         }
       }
       if (args) {
+        // 目录锁：只在会写 .atw 的动词上拿，且拿不到不是错误（是「等一会儿再来」）。
+        // 心跳必须在跑的过程中续：codebuddy 一个任务能跑 177s，拿 15 分钟租约不续就会被判过期。
+        let lockHolder = null; let lockBeat = null; let lockDenied = null;
+        if (dirLockWanted(verb, args)) {
+          const got = DIRLOCK.acquire(process.cwd(), {
+            who: 'atwo ' + verb,
+            why: dirLockWhy(verb, args),
+            waitMs: process.env.ATWO_LOCK_WAIT_MS != null ? Number(process.env.ATWO_LOCK_WAIT_MS) || 0 : undefined,
+            taskId: (() => { try { const t = activeTask(); return t && (t.id || t.taskId) || null; } catch { return null; } })(),
+          });
+          if (got.ok) { lockHolder = got.holder; lockBeat = DIRLOCK.heartbeat(lockHolder); }
+          else lockDenied = got;
+        }
         // await 不能省：cmdDiff 是 async，不 await 的话 code 是 Promise，
         // process.exit 会抛 ERR_INVALID_ARG_TYPE —— 而且是在输出全部打完之后才崩。
         // RESULT 必须传下去：动词里写的 RESULT.data.x 只有挂到外层那个对象上，
         // --json 才拿得到；只传 args 时动词拿到的是自己新建的默认对象，写完就丢（2026-11-17 实测）。
-        code = await table[verb](args, RESULT);
+        if (lockDenied) {
+          console.log(DIRLOCK.busyText(lockDenied.holder, lockDenied.why));
+          RESULT.data = { ...(RESULT.data || {}), lock: DIRLOCK.status(process.cwd()) };
+          if (!JSON_MODE) {}
+          code = EXIT.precondition;
+        } else {
+          try {
+            code = await table[verb](args, RESULT);
+          } finally {
+            if (lockBeat) lockBeat();
+            if (lockHolder) DIRLOCK.release(process.cwd(), lockHolder);
+          }
+        }
       }
     }
   }

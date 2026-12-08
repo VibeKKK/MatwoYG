@@ -71,6 +71,21 @@ node atwo.mjs manifest --json
 
 **同一个退出码底下的不同成因不许被压成一个答案**：`5` 既可能是「通道挂了」（该换人）、也可能是「通道回了空文本」（该重试）、也可能是「超出授权」（只能问人）。`action` 只有八个值：`read-result · fix-args · retry · switch-lane · create-task · raise-budget · ask-human · stop`。机器不用读中文就知道下一步。
 
+## 两个 agent 同时动手怎么办
+
+`.atw` 是这台机器的公共账本。会写它的动词（`fanout / tree / patch / go / batch / judge / review …`）动手前先拿一把租约锁，拿不到就退 3 并说清是谁在写：
+
+```bash
+node atwo.mjs lock                 # 谁在写、起于多久前、租约还剩多久
+node atwo.mjs lock break --force   # 确认那个进程已经死了才用
+```
+
+三条设计，都是为了「不卡死」而不是「更严格」：
+
+- **崩溃不卡死**：同机看 pid，持有进程没了就立刻算过期，不用等租约到期；
+- **跑得久也不被判死**：跑的过程中按租约的三分之一续一次心跳（codebuddy 一个任务能跑 177 秒，更长的也有）；
+- **拿不到不是错误**：退 3，信封里 `code:"atw-locked"` / `action:"retry"` —— AI 该等一会儿再来，不是报错给人。
+
 ## 账本长什么样
 
 ```bash

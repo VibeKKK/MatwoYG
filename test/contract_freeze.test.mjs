@@ -47,7 +47,8 @@ const FROZEN = [
   'decide', 'dev', 'drain', 'edit', 'fanout', 'grant', 'truth', 'brief', 'inbox', 'gate', 'go', 'health', 'hooks', 'judge', 'landed', 'mode', 'models', 'offer',
   'regress', 'new', 'patch', 'pitfall', 'pool', 'queue', 'raw', 'reconcile', 'vow',
   'worktree',
-  'commit', 'redloop', 'review', 'score', 'selfcheck',
+  'commit',
+  'session', 'redloop', 'review', 'score', 'selfcheck',
   'audit', 'build', 'merge', // 2026-12-05 补登：fc6478e 引入 audit/build/merge（对端提交，非我新增）
   'selftest', // 2026-12-05 补登：lib/cli-spec.mjs:538 已有定义（自查通道健康），对端加的
   'history', // 2026-12-05 补登：对端加的（列账本历史）—— 规矩仍是「谁加谁登记」
@@ -55,6 +56,7 @@ const FROZEN = [
   'tree', // 2026-12-07 补登：对端 14d64c8 feat(tree) 新增（树形态第二版），属契约变更
   'chain', // 2026-12-07 补登：d7c7eeb 新增（产物哈希链：验一份结论事后有没有被改）。它不改判定、不改流程，只加一条只读校验入口
   'manifest', // 2026-12-07 补登：机器清单（给 AI 读：每个动词收什么、写不写盘、阻塞不阻塞、幂等否、失败下一步）。只读，不改判定
+  'lock', // 2026-12-08 补登：.atw 目录租约锁（看谁在写 / 拆锁救场）。它给会写盘的动词加了锁，但不改判定、不改产物形状
   'should', 'signin', 'realbatch', 'dispatch', 'snapshot', 'spot', 'stage', 'state', 'stop', 'tail', 'tourney', 'triage', 'try',
 ];
 
