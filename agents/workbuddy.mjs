@@ -130,17 +130,21 @@ function killAll() {
         const m = line.trim().match(/LISTENING\s+(\d+)/);
         if (m) pids.add(m[1]);
       }
-      for (const pid of pids) spawn('taskkill', ['/F', '/PID', pid], { windowsHide: true, stdio: 'ignore' });
+      for (const pid of pids) spawn('taskkill', ['/F', '/PID', pid], { windowsHide: true, stdio: 'ignore' }).on('error', () => null);
       return;
     }
-    spawn('taskkill', ['/F', '/IM', 'WorkBuddy.exe'], { windowsHide: true, stdio: 'ignore' });
+    // 2026-12-07 实测：真实镜像名是 WorkBuddy-app.exe。原来只杀 WorkBuddy.exe —— 一个也杀不掉，
+    // 于是「重启带端口」实际没重启，新起的实例撞 Electron 单例锁直接退出，端口永远不开。
+    // 两个名字都杀：workbuddy-debug.cmd 里写的是 WorkBuddy.exe，别处可能也这么叫。
+    spawn('taskkill', ['/F', '/IM', 'WorkBuddy-app.exe'], { windowsHide: true, stdio: 'ignore' }).on('error', () => null);
+    spawn('taskkill', ['/F', '/IM', 'WorkBuddy.exe'], { windowsHide: true, stdio: 'ignore' }).on('error', () => null);
   } catch { /* ignore */ }
 }
 
 export async function ensureWorkbuddy({ waitMs = 90000, allowRestart = process.env.ORCH_WB_RESTART !== '0' } = {}) {
   if (await portOpen()) return { started: false };
   if (!allowRestart) throw new Error('WorkBuddy 没开调试端口，且 ORCH_WB_RESTART=0 禁止重启');
-  const had = (() => { try { return require('node:child_process').execSync('tasklist /FI "IMAGENAME eq WorkBuddy.exe"', { windowsHide: true }).toString().includes('WorkBuddy.exe'); } catch { return false; } })();
+  const had = (() => { try { const t = require('node:child_process').execSync('tasklist', { windowsHide: true }).toString(); return /workbuddy/i.test(t); } catch { return false; } })();
   if (had) {
     console.error('[workbuddy] 需要重启才能开调试端口（当前实例没带环境变量），正在重启…');
     killAll();
@@ -151,6 +155,7 @@ export async function ensureWorkbuddy({ waitMs = 90000, allowRestart = process.e
     env: { ...process.env, WORKBUDDY_REMOTE_DEBUGGING_PORT: String(PORT), ELECTRON_RUN_AS_NODE: undefined, NODE_OPTIONS: undefined },
     detached: true, stdio: 'ignore', windowsHide: false,
   });
+  p.on('error', () => null);   // 不接住 'error'，exe 不存在时 Node 会带走整个进程（CI 抓出来的）
   p.unref();
   const t0 = Date.now();
   while (Date.now() - t0 < waitMs) {

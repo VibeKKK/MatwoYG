@@ -16,6 +16,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # 全历史：regress_* / fanout_hetero 要 checkout 真 commit 才能验（浅克隆时它们只见 HEAD，
+          # 2026-12-08 首次公开 CI 就是这么红的：regress_live 报 'unknown revision f6ece169'）。
+          fetch-depth: 0
 
       - name: Setup Node
         uses: actions/setup-node@v4

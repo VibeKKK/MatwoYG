@@ -44,6 +44,10 @@ export async function ensureTrae({ port = PORT, exe = TRAE_EXE, waitMs = 90000 }
   delete env.ELECTRON_RUN_AS_NODE;   // ← 不删就会变成 node 进程
   delete env.NODE_OPTIONS;
   delete env.VSCODE_DEV;
+  // 2026-12-08（CI 抓出来的）: spawn 一个不存在的 exe 不会抛错，而是异步 emit 'error' ——
+  // 没有监听器时 Node 直接把整个进程带走（CI 上表现为 "Emitted 'error' event on ChildProcess"，
+  // 本地因为 exe 真在、所以十年没露出）。这里必须自己接住，转成可读的失败。
+  let spawnErr = null;
   const child = spawn(exe, [`--remote-debugging-port=${port}`], {
     cwd: exe.replace(/[\\/][^\\/]+$/, ''),
     env,
@@ -51,11 +55,16 @@ export async function ensureTrae({ port = PORT, exe = TRAE_EXE, waitMs = 90000 }
     stdio: 'ignore',
     windowsHide: false,
   });
-  child.unref();
+  child.on('error', (e) => { spawnErr = e; });
+  try { child.unref(); } catch { /* 已失败时 unref 可能抛，忽略 */ }
   const t0 = Date.now();
   while (Date.now() - t0 < waitMs) {
     await sleep(500);
+    if (spawnErr) break;
     if (await portOpen(port)) return { started: true, port, waitedMs: Date.now() - t0, pid: child.pid };
+  }
+  if (spawnErr) {
+    throw new Error(`Trae 拉不起来：${spawnErr.code || spawnErr.message}（exe=${exe} 打不开，本机可能没装 Trae 或路径不对）。这不是「Trae 卡了」，是根本没有这个程序。`);
   }
   throw new Error(`Trae 拉起失败：${waitMs}ms 内 ${port} 未监听（exe=${exe}）。手动开一次 Trae 再试。`);
 }
@@ -71,7 +80,7 @@ export async function ensureTrae({ port = PORT, exe = TRAE_EXE, waitMs = 90000 }
  */
 export async function restartTrae({ port = PORT, exe = TRAE_EXE, waitMs = 90000 } = {}) {
   try {
-    spawn('taskkill', ['/F', '/IM', 'Trae CN.exe'], { windowsHide: true, stdio: 'ignore' });
+    spawn('taskkill', ['/F', '/IM', 'Trae CN.exe'], { windowsHide: true, stdio: 'ignore' }).on('error', () => null);
   } catch { /* kill 失败也让后面 spawn 试一次 */ }
   // 2026-12-04 实测：taskkill 后只等 5 秒就 spawn，新实例会因为单实例锁/残留 IPC 直接退出
   // （进程表里一个 Trae CN.exe 都不剩、9222 无监听），随后 attachAgent 报
@@ -88,8 +97,10 @@ export async function restartTrae({ port = PORT, exe = TRAE_EXE, waitMs = 90000 
   const dir = String(exe).replace(/[\\/][^\\/]+$/, '');
   const psCmd = "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '\"" + exe + "\" --remote-debugging-port=" + port + "'; CurrentDirectory = '" + dir + "' } | Out-Null";
   try {
-    spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', psCmd],
-      { windowsHide: true, stdio: 'ignore', detached: true }).unref();
+    const ps = spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', psCmd],
+      { windowsHide: true, stdio: 'ignore', detached: true });
+    ps.on('error', () => null);   // 同 ensureTrae：不接住 'error' 会被 Node 当未捕获异常
+    ps.unref();
   } catch { /* 两条路都失败就如实抛下面的错 */ }
   const t0 = Date.now();
   while (Date.now() - t0 < waitMs) {

@@ -103,15 +103,21 @@ export async function ensureDoubao(opts = {}) {
   try { execSync('taskkill /IM "Doubao.exe" /F', { stdio: 'ignore' }); } catch { }
   await new Promise(r => setTimeout(r, 1500));
   // detached 必须开：工具调用启的常驻进程会在调用收尾时被回收（mihomo 踩过三次）
+  // 2026-12-07：还要剥掉 ELECTRON_RUN_AS_NODE —— 全局设着 1 时 Electron 会当 node 跑，
+  // 直接报 `bad option: --remote-debugging-port` 秒退（千问同一天实测确认）。
+  const cleanEnv = { ...process.env, ELECTRON_RUN_AS_NODE: undefined, NODE_OPTIONS: undefined };
   const child = spawn(EXE, ['--remote-debugging-port=' + PORT], {
-    detached: true, stdio: 'ignore', windowsHide: false,
+    detached: true, stdio: 'ignore', windowsHide: false, env: cleanEnv,
   });
+  let spawnErr = null;
+  child.on('error', (e) => { spawnErr = e; });   // 不接住 'error'，exe 不存在时 Node 会带走整个进程（CI 抓出来的）
   child.unref();
 
   const waitMs = Number(opts.waitMs || 60000);
   const started = Date.now();
   while (Date.now() - started < waitMs) {
     await new Promise(r => setTimeout(r, 1000));
+    if (spawnErr) throw new Error('豆包拉不起来：' + (spawnErr.code || spawnErr.message) + '（exe=' + EXE + ' 不存在或不可执行）');
     if (!(await portAlive(700))) continue;
     if (await chatPageReady(700)) {
       const sec = Math.round((Date.now() - started) / 100) / 10;

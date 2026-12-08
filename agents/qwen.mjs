@@ -67,12 +67,19 @@ export async function ensureQwen(opts = {}) {
   say('[qwen] 端口 ' + PORT + ' 没监听，带调试参数重启客户端…');
   try { execSync('taskkill /IM "QwenWorkCN.exe" /F /T', { stdio: 'ignore' }); } catch { }
   await sleep(1500);
-  const child = spawn(exe, ['--remote-debugging-port=' + PORT], { detached: true, stdio: 'ignore', windowsHide: false });
+  // 2026-12-07 实测：环境里全局设着 ELECTRON_RUN_AS_NODE=1，不剥掉的话 Electron 会把自己当 node 跑，
+  // 直接报 `bad option: --remote-debugging-port=9234` 然后秒退 —— 端口永远等不到。
+  // 同一个坑 agents/trae.mjs:44 早就写过，这里补上。
+  const cleanEnv = { ...process.env, ELECTRON_RUN_AS_NODE: undefined, NODE_OPTIONS: undefined };
+  const child = spawn(exe, ['--remote-debugging-port=' + PORT], { detached: true, stdio: 'ignore', windowsHide: false, env: cleanEnv });
+  let spawnErr = null;
+  child.on('error', (e) => { spawnErr = e; });   // 同 trae/doubao：不接住 'error' 会被 Node 当未捕获异常
   child.unref();
   const waitMs = Number(opts.waitMs || 60000);
   const t0 = Date.now();
   while (Date.now() - t0 < waitMs) {
     await sleep(1000);
+    if (spawnErr) throw new Error('千问拉不起来：' + (spawnErr.code || spawnErr.message) + '（exe=' + exe + ' 不存在或不可执行）');
     if (!(await portAlive(700))) continue;
     if (await pageReady(700)) {
       const sec = Math.round((Date.now() - t0) / 100) / 10;
