@@ -40,6 +40,8 @@ Docs are Chinese-first for now: [SETUP.md](SETUP.md) · [MCP.md](MCP.md) · [KNO
 
 ## 5 分钟：不用装任何 AI 客户端
 
+> 第一次来，照 [docs/FIRST-5-MINUTES.zh.md](docs/FIRST-5-MINUTES.zh.md) 走一遍：四条命令，全部在干净克隆上实测过，含**会崩的四处**与每条走不通时的替代命令。
+
 整套东西最贵的那一半（派活）需要通道；但**判真伪的那一半不需要**。没有 key、没有 CodeBuddy/Trae/ollama，也能立刻用起来：
 
 ```bash
