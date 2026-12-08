@@ -31,6 +31,8 @@ Docs are Chinese-first for now: [SETUP.md](SETUP.md) · [MCP.md](MCP.md) · [KNO
 > 派活的那一半要通道：CodeBuddy / Qoder / DeepSeek 要 API key 或登录态，Trae / WorkBuddy / 豆包 / Qwen
 > 要桌面上开着对应客户端（走 CDP 打字抄答案），ollama 要本地 11434 端口。没有通道也能跑，
 > 只是 `fanout` / `patch` / `go` 会明确报「没有可用通道」并退 5 —— 不会假装派成功。
+> 有两项能力要 Node ≥ 22.5：读 graft 依赖图算「波及面」、以及「只跑受影响的测试」—— 它们用
+> `node:sqlite`；低版本 Node 上这两项自动降级（返回空事实 / 不跑），不会让命令崩掉。
 > 仓库里有 32 个测试要 `_external/`（第三方源码语料，刻意不入库）才能跑，缺语料时它们报「没验」，
 > 既不报通过也不报失败；这些用例是给判官做标定的，不影响产品面命令。
 
@@ -41,7 +43,7 @@ Docs are Chinese-first for now: [SETUP.md](SETUP.md) · [MCP.md](MCP.md) · [KNO
 整套东西最贵的那一半（派活）需要通道；但**判真伪的那一半不需要**。没有 key、没有 CodeBuddy/Trae/ollama，也能立刻用起来：
 
 ```bash
-git clone https://github.com/VibeKKK/Atwo_Ai.git && cd Atwo_Ai
+git clone https://github.com/VibeKKK/MatwoYG.git && cd MatwoYG
 node atwo.mjs audit "我改了 lib/lanes.mjs:32，那处判据现在会误杀"
 ```
 

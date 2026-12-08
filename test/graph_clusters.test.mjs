@@ -3,14 +3,21 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { hasSqlite, openSqlite } from '../lib/sqlite.mjs';
 import { graphDbPath, loadGraph, linked } from '../lib/graph-clusters.mjs';
 import { buildClusters } from '../lib/split.mjs';
+
+// node:sqlite 是 Node 22.5 才有的内置模块：没有就在这一层跳过，而不是让整个文件崩掉。
+if (!hasSqlite) {
+  console.log('  – 跳过：这个 Node（v' + process.versions.node + '）没有 node:sqlite，需要 ≥ 22.5');
+  console.log('结果：0 通过 · 0 失败（本文件在本 Node 上不适用）');
+  process.exit(0);
+}
 
 function makeGraphDb(root, rows) {
   const dir = path.join(root, '.graft');
   fs.mkdirSync(dir, { recursive: true });
-  const db = new DatabaseSync(path.join(dir, 'graft.db'));
+  const db = openSqlite(path.join(dir, 'graft.db'));
   db.exec('CREATE TABLE files(path TEXT); CREATE TABLE edges(src TEXT, dst TEXT, external INTEGER);');
   for (const [src, dst, ext] of rows) db.prepare('INSERT INTO edges VALUES(?,?,?)').run(src, dst, ext ?? 0);
   db.prepare('INSERT INTO files VALUES(?)').run('lib/a.mjs');

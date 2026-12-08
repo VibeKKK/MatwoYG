@@ -9,9 +9,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { hasSqlite, openSqlite } from '../lib/sqlite.mjs';
 import { impactFacts, impactTextFor, pickFilesFrom, renderImpactFacts } from '../lib/graph-facts.mjs';
 import { buildReviewPrompt } from '../lib/fanout.mjs';
+
+// node:sqlite 是 Node 22.5 才有的内置模块：没有就在这一层跳过，而不是让整个文件崩掉。
+if (!hasSqlite) {
+  console.log('  – 跳过：这个 Node（v' + process.versions.node + '）没有 node:sqlite，需要 ≥ 22.5');
+  console.log('结果：0 通过 · 0 失败（本文件在本 Node 上不适用）');
+  process.exit(0);
+}
 
 let pass = 0;
 let fail = 0;
@@ -26,7 +33,7 @@ fs.mkdirSync(dbDir, { recursive: true });
 function makeDb() {
   const file = path.join(dbDir, 'graft.db');
   try { fs.rmSync(file, { force: true }); } catch { /* 首次没有 */ }
-  const db = new DatabaseSync(file);
+  const db = openSqlite(file);
   db.exec('CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT)');
   db.exec('CREATE TABLE edges (src TEXT, dst TEXT, external INTEGER)');
   db.exec('CREATE TABLE closure (src TEXT, dst TEXT, depth INTEGER)');

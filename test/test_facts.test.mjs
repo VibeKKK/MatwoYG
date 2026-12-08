@@ -8,8 +8,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { DatabaseSync } from 'node:sqlite';
+import { hasSqlite, openSqlite } from '../lib/sqlite.mjs';
 import { graphDbPath, renderTests, runAffectedTests, testsAffected } from '../lib/test-facts.mjs';
+
+// node:sqlite 是 Node 22.5 才有的内置模块：没有就在这一层跳过，而不是让整个文件崩掉。
+if (!hasSqlite) {
+  console.log('  – 跳过：这个 Node（v' + process.versions.node + '）没有 node:sqlite，需要 ≥ 22.5');
+  console.log('结果：0 通过 · 0 失败（本文件在本 Node 上不适用）');
+  process.exit(0);
+}
 
 let pass = 0;
 let fail = 0;
@@ -26,7 +33,7 @@ fs.writeFileSync(path.join(root, 'lib', 'a.mjs'), 'export const a = 1;\n', 'utf8
 fs.writeFileSync(path.join(root, 'lib', 'b.mjs'), "import { a } from './a.mjs';\nexport const b = a + 1;\n", 'utf8');
 fs.writeFileSync(path.join(root, 'test', 'b.test.mjs'), "import { b } from '../lib/b.mjs';\nif (b !== 2) process.exit(1);\n", 'utf8');
 
-const db = new DatabaseSync(path.join(root, '.graft', 'graft.db'));
+const db = openSqlite(path.join(root, '.graft', 'graft.db'));
 db.exec('CREATE TABLE tests (file TEXT); CREATE TABLE closure (src TEXT, dst TEXT, depth INTEGER);');
 db.exec("INSERT INTO tests (file) VALUES ('test/b.test.mjs')");
 db.exec("INSERT INTO closure (src, dst, depth) VALUES ('lib/b.mjs','lib/a.mjs',1)");

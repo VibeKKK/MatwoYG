@@ -17,7 +17,7 @@
   "license": "MIT",
   "author": "kkk",
   "engines": {
-    "node": ">=20.11.0"
+    "node": ">=20"
   },
   "bin": {
     "mg": "./atwo.mjs",
