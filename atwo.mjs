@@ -11,7 +11,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { planGc, applyGc, formatGcPlan } from './lib/worktree-gc.mjs';
-import { planCommit, formatCommitPlan, stagedFiles } from './lib/commit-guard.mjs';
+import { planCommit, formatCommitPlan, stagedFiles, adoptedOf } from './lib/commit-guard.mjs';
 import { appendLog } from './lib/memory.mjs';
 import { sessionInfo, createSession, dropSession, listSessions, formatSession, SESSION_ENV } from './lib/session.mjs';
 import { attestFiles, auditAttestations, formatAudit, appendAttestation, readAttestations } from './lib/accept-attest.mjs';
@@ -2128,6 +2128,7 @@ async function cmdCommit(args) {
   const st = stagedFiles(process.cwd());
   if (!st.ok) { console.error('读不到索引：' + st.why); return EXIT.internal; }
   const plan = planCommit({ declared: paths, staged: st.files });
+  plan.adopted = adoptedOf(process.cwd(), plan.missing);
   console.log(formatCommitPlan(plan, { allowExtra }));
   if (plan.declared.length === 0) return EXIT.usage;
   if (plan.extra.length && !allowExtra) return EXIT.precondition;

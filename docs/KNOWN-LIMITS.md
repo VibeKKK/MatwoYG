@@ -106,7 +106,3 @@
 3. **「有一条会话树」≠「在树里干活」。** status 会区分 `exists`（树建了没）与 `cwdInside`（当前进程是不是真在里面），只建不 cd 的话它会直说「只建不 cd 等于没隔离」——这正是最容易骗过自己的那一步。
 
 同时账本按会话切开：`appendLog` 从 `ATWO_SESSION` 补 `session` 列（没设就不写，不编假值），`memory/log.jsonl` 因此能回答「这行是谁改的」。
-
-
-
-probe
