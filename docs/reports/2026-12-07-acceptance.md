@@ -213,8 +213,11 @@ codebuddy 当父审要 300s 这件事仍然做得到 —— 由调用方传（`a
    「替别人签字」那道洞（索引里躺着对端 `lib/fanout-run.mjs` hunk，`git commit` 不带路径就一起签了名，
    害 `fanout_hetero` / `review_fallback` 红一整轮、本报告上一版归因也写错）由
    `atwo commit --paths … --msg-file …`（`lib/commit-guard.mjs`）堵住：索引里出现没声明的文件就拒、退 3、不留提交。
-   **未做**：每次对话一个专属 worktree（`lib/worktree.mjs` 有 `createWorktree`/`releaseWorktree`，
-   但没有「会话身份」来源，分出去认不回来）。详见 `docs/KNOWN-LIMITS.md` §7。
+   ~~**未做**：每次对话一个专属 worktree（`lib/worktree.mjs` 有 `createWorktree`/`releaseWorktree`，
+   但没有「会话身份」来源，分出去认不回来）~~ **2026-12-08 已补最小版**：
+   `atwo session status | list | new --id X | drop --id X`（`lib/session.mjs`，身份来自 `ATWO_SESSION`），
+   会话树放系统临时目录（放进仓里会让 `walk()` 把源码数两遍），`appendLog` 补 `session` 列。
+   详见 `docs/KNOWN-LIMITS.md` §7。
 
 ---
 

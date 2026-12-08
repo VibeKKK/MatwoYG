@@ -97,6 +97,15 @@
 1. **`git commit` 永远带路径，或者干脆走 `atwo commit`。** 提交前 `git diff --cached --name-only` 看一眼有哪些别人的东西。
 2. **别人的红不认领、也不替他改。** 判断「契约变了还是他还在飞」只有一个办法：`git log --grep=<关键词>` 找得到那条提交 → 契约变了，我改我的守卫；找不到 → 他在飞，写信等他。
 
-未做（写在这里而不是假装有）：**每次对话一个专属 worktree 的分流**仍是手动的（`lib/worktree.mjs` 有 `createWorktree`/`releaseWorktree`，但没有人和约定在用）。真要做，得先决定「会话身份」从哪来（环境变量？`ATWO_SESSION`？），否则分出去也认不回来。
+未做 ~~（写在这里而不是假装有）：每次对话一个专属 worktree 的分流仍是手动的~~ **已于 2026-12-08 补上最小版**：`atwo session status | list | new --id <名字> | drop --id <名字>`（`lib/session.mjs`），身份来自环境变量 `ATWO_SESSION`。
+
+三个设计决定值得记住：
+
+1. **会话树放系统临时目录，不放 `<repo>/.atw/sessions/`。** 放仓里会让 `walk()` 把同一份源码数第二遍（密度 / seam / grep 全部重复计数），而这类污染是静默的。代价是目录名必须自带仓库指纹（`atwo-session-<repo sha1 前 8>-<id>`），否则不同仓的同名会话会撞。
+2. **不认识身份就诚实地说「未隔离」。** `atwo session status` 在没设 `ATWO_SESSION` 时明确打印「你和别人改的是同一个目录」，并且这句话是**机器可判的**（退出码 3）。假装隔离的后果是两个人以为各改各的，实际还在同一个目录里互相覆盖。
+3. **「有一条会话树」≠「在树里干活」。** status 会区分 `exists`（树建了没）与 `cwdInside`（当前进程是不是真在里面），只建不 cd 的话它会直说「只建不 cd 等于没隔离」——这正是最容易骗过自己的那一步。
+
+同时账本按会话切开：`appendLog` 从 `ATWO_SESSION` 补 `session` 列（没设就不写，不编假值），`memory/log.jsonl` 因此能回答「这行是谁改的」。
+
 
 
