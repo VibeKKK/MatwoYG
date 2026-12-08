@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { planCommit, formatCommitPlan, normPath, stagedFiles, COMMIT_GUARD_CONTRACT } from '../lib/commit-guard.mjs'
+import { planCommit, formatCommitPlan, normPath, stagedFiles, adoptedOf, COMMIT_GUARD_CONTRACT } from '../lib/commit-guard.mjs'
 import { VERBS } from '../lib/cli-spec.mjs'
 
 test('声明与索引一致时放行', () => {
@@ -102,4 +102,34 @@ test('CLI 拒绝把没声明的文件签上去（真仓实测，退 3）', () =>
   assert.match(String(r.stdout || ''), /theirs\.txt/)
   const log = spawnSync('git', ['log', '--oneline'], { cwd: tmp, encoding: 'utf8' })
   assert.equal(String(log.stdout || '').trim(), '', '拒绝了就不许留下任何提交')
+})
+
+test('decalred 文件已被别的提交带走时要指认出来（不是「没改动」那种含糊说法）', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-adopted-'))
+  const run = (a) => execFileSync('git', a, { cwd: tmp, encoding: 'utf8' })
+  run(['init', '-q'])
+  run(['config', 'user.email', 't@t'])
+  run(['config', 'user.name', 't'])
+  run(['config', 'commit.gpgsign', 'false'])
+  fs.writeFileSync(path.join(tmp, 'theirs.txt'), 'v1\n')
+  run(['add', '--', 'theirs.txt'])
+  run(['commit', '-q', '-m', 'someone else lands it'])
+  const sha = String(run(['rev-parse', '--short', 'HEAD'])).trim()
+
+  // 工作区干净 + 最后碰它的提交不是 HEAD 之后的新提交 → 应报「被带走」
+  fs.writeFileSync(path.join(tmp, 'later.txt'), 'x\n')
+  run(['add', '--', 'later.txt'])
+  run(['commit', '-q', '-m', 'later work'])
+
+  const adopted = adoptedOf(tmp, ['theirs.txt', 'later.txt'])
+  const t = adopted.find((x) => x.file === 'theirs.txt')
+  assert.ok(t, 'theirs.txt 应被识别为被带走：' + JSON.stringify(adopted))
+  assert.equal(t.sha, sha)
+  assert.equal(t.isHead, false)
+  const l = adopted.find((x) => x.file === 'later.txt')
+  assert.equal(l.isHead, true, 'HEAD 自己提交的不算被带走')
+
+  const txt = formatCommitPlan({ declared: [], staged: [], extra: [], missing: ['theirs.txt'], adopted })
+  assert.match(txt, /已经被别的提交带走了/)
+  assert.match(txt, new RegExp(sha))
 })
