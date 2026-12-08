@@ -2259,15 +2259,28 @@ const realWrite = process.stdout.write.bind(process.stdout);
 // Linux 上 stdout 是管道时 write 是异步的，紧接着 process.exit 会把没冲出去的尾巴截掉 ——
 // 2026-12-08 首次公开 CI 上 manifest --json 就截在第 124086 字节，JSON 从中间断开，
 // 读的人只看到「Expected ',' or ']' after array element」，完全看不出是被截断。
+// 但只同步写一次还不够：Node 在 Linux 上会把管道 fd 设成非阻塞，写满 64KB 管道缓冲后
+// fs.writeSync 直接抛 EAGAIN（2026-12-08 CI 第二次实测：manifest --json 恰好截在 65536 字节）。
+// 所以要「满了就等一会再写」，而不是一遇错就退回异步写（那就是原来那个截断）。
 function writeAllSync(str) {
-  try {
-    const buf = Buffer.from(String(str), 'utf8');
-    let off = 0;
-    while (off < buf.length) off += fs.writeSync(1, buf, off, buf.length - off);
-    return true;
-  } catch (e) {
-    return false;
+  const buf = Buffer.from(String(str), "utf8");
+  const deadline = Date.now() + 20000;
+  let off = 0;
+  while (off < buf.length) {
+    try {
+      off += fs.writeSync(1, buf, off, buf.length - off);
+    } catch (e) {
+      const code = e && e.code;
+      if (code === "EAGAIN" || code === "EWOULDBLOCK") {
+        if (Date.now() > deadline) return false;
+        // 睡 5ms 再试：Atomics.wait 是同步阻塞里唯一不忙等的写法
+        try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); } catch {}
+        continue;
+      }
+      return false;
+    }
   }
+  return true;
 }
 if (JSON_MODE) {
   const collect = (chunk) => { RESULT.log += String(chunk); return true; };

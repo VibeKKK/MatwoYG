@@ -27,6 +27,33 @@
 
 改法：`writeAllSync(str)` 用 `fs.writeSync(1, ...)` 循环写完，失败再退回 `realWrite`。
 
+**但只同步写一次还不够（第二轮 CI 实测）**：Node 在 Linux 上会把管道 fd 设成非阻塞，写满 64KB 管道缓冲后
+`fs.writeSync` 直接抛 `EAGAIN`。第一版把这些字节退回 `realWrite` 异步写，于是又截在**恰好 65536 字节**。
+最终的写法是「满了就等一会再写」：
+
+```js
+function writeAllSync(str) {
+  const buf = Buffer.from(String(str), "utf8");
+  const deadline = Date.now() + 20000;
+  let off = 0;
+  while (off < buf.length) {
+    try { off += fs.writeSync(1, buf, off, buf.length - off); }
+    catch (e) {
+      if (e && (e.code === "EAGAIN" || e.code === "EWOULDBLOCK")) {
+        if (Date.now() > deadline) return false;
+        try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); } catch {}
+        continue;
+      }
+      return false;
+    }
+  }
+  return true;
+}
+```
+
+回归用例 `test/atwo_write_flush.test.mjs` 用 `/bin/sh -c "node atwo.mjs manifest --json | (sleep 2; cat)"`
+制造「读者先不读」的场面（Windows 管道是同步写，复现不出来，明确 skip）。已验证：换回旧实现该用例必红。
+
 ### 2. fanout_review_lane：一次 GUI 拉起就等 90 秒，正好顶爆单测 90 秒上限
 
 `lib/lane-boot.mjs:36` 的 `ATWO_BOOT_WAIT_MS` 默认 90000。用例会碰真通道拉起，于是整文件 93 秒。
