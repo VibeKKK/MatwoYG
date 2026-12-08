@@ -154,3 +154,4 @@ dispatch/mines-ledger.jsonl
 .tmp/
 .tmp-*/
 .seam-verify-*.mjs
+.atw/dist/

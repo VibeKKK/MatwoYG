@@ -1,6 +1,6 @@
 {
   "name": "matwoyg",
-  "version": "0.3.2",
+  "version": "1.0.0",
   "private": false,
   "type": "module",
   "description": "给 AI 用的任务编排与验收 CLI：把大任务切成小份并行派给多个 AI 客户端，每一份过三层闸门，最后给一句机器能读的结论。",
