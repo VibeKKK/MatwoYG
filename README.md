@@ -1,5 +1,23 @@
 # Atwo
 
+**Task orchestration and verification CLI for AI.** Cut one big job into slices that don't collide, fan them out to several AI clients that are actually running (CodeBuddy / Qoder / DeepSeek / Trae / WorkBuddy / Ollama), and put every answer through three layers of checks before you get one machine-readable verdict.
+
+The half that judges does not need any AI channel — no key, no desktop client:
+
+```bash
+git clone https://github.com/VibeKKK/Atwo_Ai.git && cd Atwo_Ai
+node atwo.mjs audit "I changed lib/lanes.mjs:32; that check now misfires"
+# ✓ pass · 1/1 citation resolves (file exists, line inside the file)
+# exit 0 = pass · 4 = fail (a citation was made up) · 3 = cannot judge (no file:line given)
+```
+
+Envelope for every verb: `node atwo.mjs <verb> --json` → `{ ok, verb, exitCode, code, action, retryable, askHuman, data, log }`.
+Machine manifest (what each verb costs, writes, blocks on): `node atwo.mjs manifest --json`.
+The dispatch half needs channels; without them `fanout` / `patch` / `go` exit 5 with "no usable channel" — it never pretends a job was dispatched.
+Docs are Chinese-first for now: [SETUP.md](SETUP.md) · [MCP.md](MCP.md) · [KNOWN-LIMITS.md](KNOWN-LIMITS.md).
+
+---
+
 > **0.3.2**（2026-12-07） · 装：[SETUP.md](SETUP.md) · 接 Claude：[MCP.md](MCP.md) · 边界：[KNOWN-LIMITS.md](KNOWN-LIMITS.md) · 决策记录：[docs/decisions/](docs/decisions/)
 
 **给 AI 用的任务编排与验收 CLI。** 把一个大任务切成互不踩的小份，并行派给真实在跑的多个 AI 客户端（CodeBuddy / Trae / WorkBuddy / Ollama），收回来的每一份都要过三层闸门，最后给一句机器能读的结论。

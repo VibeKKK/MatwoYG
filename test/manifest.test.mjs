@@ -67,6 +67,51 @@ const m = buildManifest();
   ok(parsed && Array.isArray(parsed.data.manifest.verbs) && parsed.data.manifest.verbs.length === m.verbs.length, "5f 真跑出来的动词数与模块一致");
 }
 
+
+// 6. 参数表（2026-12-08 新增）：每个动词都要交出「收什么值」，且不许瞎判类型
+{
+  const { PARAM_CONTRACT, flagSchema, paramSchema } = await import("../lib/manifest.mjs");
+  const noParams = m.verbs.filter((v) => !v.params || v.params.contract !== PARAM_CONTRACT);
+  ok(noParams.length === 0, "6a 每个动词都带参数形状（缺 " + noParams.map((x) => x.name).join(",") + "）");
+
+  // 6b 值形态必须原样保留 —— 判不准类型的时候，那句中文就是唯一证据
+  const lost = [];
+  for (const v of m.verbs) {
+    for (const f of v.params.flags) {
+      const src = (VERBS[v.name].flags || {})[f.name];
+      if (src !== undefined && f.valueForm !== src) lost.push(v.name + " " + f.name);
+    }
+  }
+  ok(lost.length === 0, "6b 每个开关的 valueForm 与 cli-spec 逐字一致（丢了 " + lost.join(",") + "）");
+
+  // 6c 类型只许两个值；判成 integer 的必须真能被 parseInt 读成一个数
+  const weird = m.verbs.flatMap((v) => v.params.flags.filter((f) => f.type !== "integer" && f.type !== "string"));
+  ok(weird.length === 0, "6c 类型只有 integer / string 两种（越界 " + weird.map((f) => f.name).join(",") + "）");
+  const intFlags = m.verbs.flatMap((v) => v.params.flags.filter((f) => f.type === "integer").map((f) => ({ v: v.name, f })));
+  ok(intFlags.length > 0, "6d 至少认得出一些整数开关（实际 " + intFlags.length + " 个）");
+  const badInt = intFlags.filter(({ f }) => !/^N|^\d/.test(String(f.valueForm)) && !/毫秒/.test(String(f.valueForm)));
+  ok(badInt.length === 0, "6e 判成 integer 的都得对得上「N / 数字 / 毫秒」（可疑：" + badInt.map((x) => x.v + " " + x.f.name).join(",") + "）");
+
+  // 6f 三条已知样例钉死，防止以后把解析写松
+  ok(flagSchema("--parts", "2-14（默认 3）").type === "integer", "6f1 --parts 的形态是数字区间 → integer");
+  ok(flagSchema("--lane", "通道名").type === "string", "6f2 --lane 是名字 → string（不许猜成枚举）");
+  ok(flagSchema("--files", "改动的文件（逗号分隔）").format === "comma-separated", "6f3 「逗号分隔」要标成 comma-separated");
+
+  // 6g 开关位（不带值）一律 boolean；未知开关的下场要写清楚
+  const sw = m.verbs.flatMap((v) => v.params.switches);
+  ok(sw.length > 0 && sw.every((s) => s.type === "boolean"), "6g 所有不带值开关都是 boolean（实际 " + sw.length + " 个）");
+  ok(m.verbs.every((v) => v.params.unknownFlags === (VERBS[v.name].strict !== false ? "rejected (exit 2)" : "passed through to the underlying agent CLI")), "6h 未知开关下场与 strict 一致");
+
+  // 6i 位置参数据实交代：有就写描述，没有就 null（不写空字符串冒充）
+  const posBad = m.verbs.filter((v) => {
+    const spec = VERBS[v.name].pos;
+    if (!spec) return v.params.positionals !== null;
+    return !v.params.positionals || v.params.positionals.description !== spec;
+  });
+  ok(posBad.length === 0, "6i 位置参数与 cli-spec 一致（不一致 " + posBad.map((x) => x.name).join(",") + "）");
+  ok(typeof paramSchema === "function", "6j paramSchema 可单独调用（工具链要能只取一个动词的形状）");
+}
+
 console.log("");
 console.log("manifest: " + pass + " 通过 / " + fail + " 失败");
 process.exit(fail ? 1 : 0);
